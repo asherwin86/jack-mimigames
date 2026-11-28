@@ -209,6 +209,8 @@ const dig = game.raycast();
 check('something to dig at', !!dig);
 if (dig) {
   const at = { x: dig.x, y: dig.y, z: dig.z };
+  const creativeRules = game.rules;
+  game.rules = { ...game.rules, instantBreak: false };   // timed digging is how survival works (creative breaks in one hit: see check-blockcraft-modes.mjs)
   const timeToBreak = (id) => {
     game.set(at.x, at.y, at.z, id);
     game.mineKey = null;
@@ -236,6 +238,7 @@ if (dig) {
   check('hardness is respected', obsidian > stone && stone > leaves,
     `leaves ${leaves.toFixed(2)}s < stone ${stone.toFixed(2)}s < obsidian ${obsidian.toFixed(2)}s`);
   check('breaking throws debris', game.debris.live.length > 0, `${game.debris.live.length} pieces`);
+  game.rules = creativeRules;
   input.held = null;
   input.locked = false;
 }

@@ -79,11 +79,14 @@ export function calibrateHeight(seed) {
   };
 }
 
-export function heightAt(x, z, seed, cal) {
+/** The height of the ground at a column. `shape` ({ top, pow }) stretches the terrain for Amplified worlds: `top` is the highest
+ *  the ground goes and `pow` how sharply it climbs to it. Leave it out for the normal world (the PvP server does). */
+export function heightAt(x, z, seed, cal, shape) {
+  const top = shape?.top ?? H - 6;
+  const pow = shape?.pow ?? 1.15;
   const e = fieldAt(x, z, seed);
   const h = e <= cal.shore
     ? Math.round(lerp(2, SEA, invLerp(cal.low, cal.shore, e)))
-    : Math.round(lerp(SEA, H - 6, clamp(invLerp(cal.shore, cal.peak, e), 0, 1) ** 1.15));
-  return clamp(h, 1, H - 6);
+    : Math.round(lerp(SEA, top, clamp(invLerp(cal.shore, cal.peak, e), 0, 1) ** pow));
+  return clamp(h, 1, top);
 }
-

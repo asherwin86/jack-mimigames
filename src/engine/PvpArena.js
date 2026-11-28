@@ -98,7 +98,10 @@ export const COLORS = ['#ff5a50', '#5ad1ff', '#ffd83f', '#7fd94a', '#c77dff', '#
  * @param {(id:string, msg:object)=>void} o.deliver  send `msg` to human `id`
  * @param {(line:string)=>void} [o.log]
  */
-export function createArena({ seed, pvp = true, botsDefault = 3, maxBots = 60, defaultLevel = 'medium', lootForce = [], deliver, log = () => {} }) {
+// `regenScale`: how fast hearts come back (1 = normal; Peaceful survival uses more). `permadeath`: a human who dies stays dead (Hardcore);
+// bots always come back. `terrain`: { top, pow } if the world's ground is shaped differently (Amplified); `ground(x, z)` gives the
+// standing height directly (Superflat). The PvP server leaves both out.
+export function createArena({ seed, pvp = true, botsDefault = 3, maxBots = 60, defaultLevel = 'medium', lootForce = [], deliver, log = () => {}, regenScale = 1, permadeath = false, terrain = null, ground = null }) {
   const PVP = !!pvp;
   const MAX_BOTS = PVP ? Math.max(0, Math.floor(maxBots) || 0) : 0;
   const BOTS_DEFAULT = clampBots(botsDefault);
@@ -158,6 +161,12 @@ export function createArena({ seed, pvp = true, botsDefault = 3, maxBots = 60, d
     });
     log(`${attacker.name} killed ${victim.name}`);
     if (victim.isBot && !attacker.isBot) maybeDrop(victim);
+    scheduleRespawn(targetId, victim);
+  }
+
+  /** Brings a dead player back after a few seconds (not a human in a permadeath world: that is the end of them). */
+  function scheduleRespawn(targetId, victim) {
+    if (permadeath && !victim.isBot) return;
     victim.respawnTimer = setTimeout(() => {
       victim.respawnTimer = null;
       if (!players.has(targetId)) return;
@@ -171,12 +180,37 @@ export function createArena({ seed, pvp = true, botsDefault = 3, maxBots = 60, d
     }, RESPAWN_MS);
   }
 
+  /**
+   * Damage that is not another player: a fall, drowning, the void. Absorption soaks it up first (armour does not help), there is
+   * no knockback, and if it kills, the death message names the cause ("a fall") instead of a killer.
+   */
+  function envDamage(id, amount, cause = 'something') {
+    const victim = players.get(id);
+    const dmg = Math.floor(finite(amount));
+    if (!victim || victim.dead || dmg <= 0) return;
+    const soaked = Math.min(victim.absorb || 0, dmg);
+    victim.absorb = (victim.absorb || 0) - soaked;
+    victim.hp = Math.max(0, victim.hp - (dmg - soaked));
+    victim.lastHurtAt = Date.now();
+    broadcastAll({ t: 'hurt', id, by: null, hp: victim.hp, ab: victim.absorb || 0, ar: victim.armor || 0, kx: 0, kz: 0 });
+    if (victim.hp > 0) return;
+    victim.dead = true;
+    victim.deaths++;
+    broadcastAll({ t: 'died', id, by: null, name: victim.name, byName: String(cause).slice(0, 24), deaths: victim.deaths, byKills: 0 });
+    log(`${victim.name} died: ${cause}`);
+    scheduleRespawn(id, victim);
+  }
+
   /** Hearts creep back for anyone who hasn't been hit lately. */
   function regenTick() {
     const now = Date.now();
     for (const [id, p] of players) {
       if (p.dead || p.hp >= MAX_HP || now - p.lastHurtAt < REGEN_AFTER_MS) continue;
-      p.hp++;
+      p.regenAcc = (p.regenAcc || 0) + regenScale;   // a scale below 1 heals every few ticks, above 1 several half-hearts at once
+      const n = Math.floor(p.regenAcc);
+      if (n < 1) continue;
+      p.regenAcc -= n;
+      p.hp = Math.min(MAX_HP, p.hp + n);
       broadcastAll({ t: 'health', id, hp: p.hp });
     }
   }
@@ -236,7 +270,7 @@ export function createArena({ seed, pvp = true, botsDefault = 3, maxBots = 60, d
   let nextBotId = 1;
 
   /** Ground level a bot stands at for a world column: the top of the terrain. */
-  const groundY = (x, z) => heightAt(Math.floor(x), Math.floor(z), seed, TERRAIN) + 1;
+  const groundY = (x, z) => (ground ? ground(Math.floor(x), Math.floor(z)) : heightAt(Math.floor(x), Math.floor(z), seed, TERRAIN, terrain || undefined) + 1);
 
   /** A random dry-land point on a ring around `near` (a player) — or world
    *  spawn if there isn't one — where a bot starts and reappears. It's a good
@@ -609,7 +643,7 @@ export function createArena({ seed, pvp = true, botsDefault = 3, maxBots = 60, d
     players, drops, LEVELS, MAX_BOTS,
     broadcast, broadcastAll,
     addHuman, removeHuman, welcomeFields, playersList, syncBots,
-    onMove, onHit, onShoot, onLevel, onBots,
+    onMove, onHit, onShoot, onLevel, onBots, envDamage,
     start, stop,
   };
 }

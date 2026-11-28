@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import { Game } from '../engine/Game.js';
 import { sky, clamp, damp, seeded, lerp, invLerp, rand, Burst } from '../engine/utils.js';
 import { H, SEA, hash2, calibrateHeight, heightAt } from '../engine/terrainHeight.js';
+import { cleanSettings, rulesFor, describeSettings, heightOfType, DEFAULT_SETTINGS } from './blockcraft/rules.js';
+import { Inventory, HOTBAR_SLOTS, dropFor } from './blockcraft/inventory.js';
+import { inventoryHtml, createInventoryUi } from './blockcraft/inventoryUi.js';
+import { newWorldHtml, bindNewWorld } from './blockcraft/newWorldUi.js';
+import {
+  generateFlatChunk, generateDebugChunk, debugLayout, spawnFor, shapeFor, linesFor, FLAT_TOP, VOID_Y,
+} from './blockcraft/worldtypes.js';
 import { createArena } from '../engine/PvpArena.js';
 import { Account } from '../engine/Account.js';
 import { pvpUrl, registryUrl } from '../engine/PvpAddress.js';
@@ -91,14 +98,20 @@ const BLOCKS = [
   { name: 'Yellow Wool', tiles: [22, 22, 22] },
   { name: 'Green Wool', tiles: [23, 23, 23] },
   { name: 'Bookshelf', tiles: [8, 24, 8] },
+  { name: 'Bedrock',   tiles: [25, 25, 25], unbreakable: true },   // id 24: single-player worlds only (the multiplayer server stops at 23)
 ];
+const BEDROCK_ID = 24;
+const AIR_SECONDS = 15;     // how long you can stay under water before you start to drown (survival)
+const FALL_SAFE = 3;        // blocks you can fall without being hurt; every block beyond is a half-heart
+const MP_MAX_BLOCK = 23;   // the highest block id a multiplayer server accepts (server/blockcraft-server.mjs MAX_BLOCK_ID)
 const AIR = 0;
 const WATER = 7;
 const SWORD = 'sword';   // the one non-block hotbar entry — see updateSword() and interact()
 const BOW = 'bow';
-const HOTBAR = [SWORD, BOW, 1, 3, 10, 8, 9, 5, 6, 4, 11, 17, 18, 19, 20, 21, 22, 23];   // slots past the 11th: click them, scroll to them, or use the pad bumpers
-const HOTBAR_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus'];
-const FIRST_BLOCK_SLOT = HOTBAR.findIndex((h) => typeof h === 'number');   // where you start, so digging works straight away
+// A creative world's starting hotbar (the nine slots at the bottom). In survival you start with the sword and the bow only.
+const CREATIVE_HOTBAR = [SWORD, BOW, 1, 3, 10, 8, 9, 5, 11];
+const HOTBAR_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'];
+const FIRST_BLOCK_SLOT = CREATIVE_HOTBAR.findIndex((h) => typeof h === 'number');   // where you start in creative, so digging works straight away
 // Bow: hold to draw, release to loose. Speed and damage scale with the draw.
 const BOW_DRAW_TIME = 0.9;        // seconds to a full draw
 const BOW_MIN_DRAW = 0.2;         // less than this and the arrow just drops out — no shot
@@ -115,7 +128,7 @@ const HOST_COLORS = ['#ff5a50', '#5ad1ff', '#ffd83f', '#7fd94a', '#c77dff', '#ff
 const HARDNESS = {
   1: 0.45, 2: 0.4, 3: 1.1, 4: 0.35, 5: 0.8, 6: 0.12, 8: 0.7,
   9: 1.0, 10: 1.2, 11: 0.35, 12: 1.7, 13: 0.2, 14: 3.4, 15: 1.5, 16: 1.9,
-  17: 0.5, 18: 0.4, 19: 0.3, 20: 0.3, 21: 0.3, 22: 0.3, 23: 0.6,
+  17: 0.5, 18: 0.4, 19: 0.3, 20: 0.3, 21: 0.3, 22: 0.3, 23: 0.6, 24: Infinity,
 };
 const hardnessOf = (id) => HARDNESS[id] ?? 0.6;
 
@@ -124,7 +137,7 @@ const DEBRIS = {
   1: 0x6bbf3a, 2: 0x8b6239, 3: 0x8c8c96, 4: 0xecdfab, 5: 0x6e4a2a, 6: 0x3f9a2a,
   7: 0x2e72e6, 8: 0xbd8f56, 9: 0xa94a3a, 10: 0x87878f, 11: 0xcdeaf5,
   12: 0xffd83f, 13: 0xf6faff, 14: 0x1a1526, 15: 0x1c1c20, 16: 0xe3c19a,
-  17: 0xffd35a, 18: 0xb8e6ff, 19: 0xd9352b, 20: 0x2f5fd8, 21: 0xf2c92b, 22: 0x3fae3a, 23: 0x8b6a3a,
+  17: 0xffd35a, 18: 0xb8e6ff, 19: 0xd9352b, 20: 0x2f5fd8, 21: 0xf2c92b, 22: 0x3fae3a, 23: 0x8b6a3a, 24: 0x3a3a40,
 };
 
 const isSolid = (id) => id !== AIR && BLOCKS[id].solid !== false;
@@ -160,6 +173,7 @@ export default class Blockcraft extends Game {
     ));
 
     this.atlas = buildAtlas();
+    try { this.atlasUrl = this.atlas.image?.toDataURL?.() || null; } catch { this.atlasUrl = null; }   // for the little block pictures in the hotbar and inventory
     this.opaqueMat = new THREE.MeshBasicMaterial({ map: this.atlas, vertexColors: true });
     this.alphaMat = new THREE.MeshBasicMaterial({
       map: this.atlas, vertexColors: true, transparent: true, opacity: 0.78, depthWrite: false,
@@ -259,13 +273,8 @@ export default class Blockcraft extends Game {
     const activeData = activeMeta ? loadWorldData(activeId) : null;
 
     if (activeMeta && activeData) {
-      this.buildWorld(activeMeta.seed, activeData.edits, activeMeta.name, activeMeta.id, !!activeMeta.pvp);
-      this.pos.set(activeData.pos.x, activeData.pos.y, activeData.pos.z);
-      this.yaw = activeData.yaw;
-      this.pitch = activeData.pitch;
-      this.flying = !!activeData.flying;
-      this.mined = activeData.mined || 0;
-      this.placed = activeData.placed || 0;
+      this.buildWorld(activeMeta.seed, activeData.edits, activeMeta.name, activeMeta.id, !!activeMeta.pvp, activeData.settings ?? activeMeta.settings);
+      this.applySavedState(activeData);
       this.dirty = false;
       this.touchActive();
     } else {
@@ -288,7 +297,7 @@ export default class Blockcraft extends Game {
     // server — see beginPlay() and update()'s `if (this.playing)` guard.
     this.playing = false;
     this.touch = { move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, mine: false, place: false, up: false };
-    this.hud.panel(worldHtml() + multiplayerHtml() + landingHtml());
+    this.hud.panel(worldHtml() + multiplayerHtml() + landingHtml() + newWorldHtml());
     this.bindWorldPanel();
     this.bindMultiplayerPanel();
     this.hud.$panel?.querySelector('.bc-play-solo')?.addEventListener('click', () => this.beginPlay());
@@ -313,14 +322,17 @@ export default class Blockcraft extends Game {
   beginPlay() {
     if (this.playing) return;
     this.playing = true;
-    this.hud.panel(hotbarHtml() + pvpHtml() + touchHtml() + worldHtml() + multiplayerHtml());
+    this.hud.panel(hotbarHtml() + pvpHtml() + touchHtml() + worldHtml() + multiplayerHtml() + inventoryHtml() + newWorldHtml());
+    this.invUi = createInventoryUi(this);
     this.refreshHotbar();
     this.bindTouch();
+    this.bindOver();
     this.bindWorldPanel();
     this.bindMultiplayerPanel();
     this.hud.hint((this.multiplayer ? `Multiplayer, seed ${this.seed} · ` : `${this.worldName}, seed ${this.seed} · `) + this.controlsHint());
     this.refreshHearts(true);
     this.refreshGear();
+    if (this.over && !this.spectating) this.showOver();   // opening a hardcore world that has already ended
   }
 
   /** The control scheme half of the hint text — shared by start() and the
@@ -330,11 +342,11 @@ export default class Blockcraft extends Game {
     if (this.pvp) {
       return touchDevice
         ? 'Left stick to move · drag the right side to look · MINE swings the sword / draws the bow · flying is off in PvP'
-        : 'Click to capture the mouse · WASD + Space · left click swings the sword (1) · hold to draw the bow (2), release to shoot · flying is off in PvP';
+        : 'Click to capture the mouse · WASD + Space · left click swings the sword (1) · hold to draw the bow (2), release to shoot · E opens the inventory · flying is off here';
     }
     return touchDevice
       ? 'Left stick to move · drag the right side to look · MINE / PLACE / UP · tap FLY to toggle flying'
-      : 'Click to capture the mouse · WASD + Space · hold left click to mine, right click places · middle click copies a block · 1-0 / - or scroll (1 sword, 2 bow: hold to draw) · F to fly · or plug in a controller';
+      : 'Click to capture the mouse · WASD + Space · hold left click to mine, right click places · middle click copies a block · E opens the inventory · 1-9 or scroll (sword, bow: hold to draw) · F to fly (creative) · or plug in a controller';
   }
 
   /**
@@ -345,9 +357,19 @@ export default class Blockcraft extends Game {
    * updateStreaming() — this doesn't generate anything yet except spawn's
    * own column. Called once from start(), and again from the World panel.
    */
-  buildWorld(seed, savedEdits, name, id, pvp = false) {
+  buildWorld(seed, savedEdits, name, id, pvp = false, settings = DEFAULT_SETTINGS) {
     this.teardownArena();   // a different world means a different arena (or none)
     this.pvpWorld = !!pvp;
+    this.settings = cleanSettings(settings);
+    this.rules = rulesFor(this.settings);
+    this.H = heightOfType(this.settings.type);   // Amplified worlds are taller; everything else is the original 40
+    this.over = false;                           // a hardcore world that has ended (see endHardcore())
+    this.spectating = false;
+    this.inv = new Inventory({ infinite: this.rules.infiniteBlocks, blocksCount: BLOCKS.length });
+    this.fallPeak = null;
+    this.air = AIR_SECONDS;
+    this.airHurt = 0;
+    this.mineCool = 0;
     for (const meshes of this.chunks?.values() ?? []) {
       for (const m of meshes) { this.scene.remove(m); m.geometry.dispose(); }
     }
@@ -370,7 +392,7 @@ export default class Blockcraft extends Game {
     this.edits = new Map();
     if (savedEdits) {
       for (const key of Object.keys(savedEdits)) {
-        this.edits.set(key, rleDecode(savedEdits[key], CHUNK * H * CHUNK));
+        this.edits.set(key, rleDecode(savedEdits[key], CHUNK * this.H * CHUNK));
       }
     }
     this.chunkData = new Map();
@@ -383,17 +405,18 @@ export default class Blockcraft extends Game {
     // same way chunkData is; see updateStreaming() and applyRemoteEdit().
     this.remoteEdits = new Map();
 
-    this.clouds = this.add(buildClouds());
+    this.clouds = this.add(buildClouds(this.H));
 
     // Spawn at the origin's own surface height — cheap to compute directly,
     // no need for any chunk to actually be loaded first.
-    const sy = heightAt(0, 0, this.seed, this.heightCal) + 1;
-    this.spawnPos = new THREE.Vector3(0.5, sy + 0.2, 0.5);
+    const sy = heightAt(0, 0, this.seed, this.heightCal, shapeFor(this.settings.type)) + 1;
+    const sp = spawnFor(this.settings.type, sy);
+    this.spawnPos = new THREE.Vector3(sp.x, sp.y, sp.z);
     this.pos = this.spawnPos.clone();
     this.vel = new THREE.Vector3();
     this.yaw = 0;
     this.pitch = -0.15;
-    this.flying = false;
+    this.flying = this.rules.canFly && this.settings.type === 'debug';   // a debug world is a place to fly around
     this.mined = 0;
     this.placed = 0;
     this.grounded = false;
@@ -403,8 +426,33 @@ export default class Blockcraft extends Game {
     if (this.highlight) this.highlight.visible = false;
     if (this.crack) this.crack.visible = false;
 
+    this.giveStartingKit();
     this.updateStreaming(true);   // load what's around spawn immediately, not next frame
-    if (this.pvpWorld) this.setupLocalArena();
+    if (this.pvpWorld || this.rules.survival) this.setupLocalArena();
+    this.refreshHotbar();   // (nothing to draw yet if the panel does not exist, e.g. on the very first call)
+    this.refreshHearts(true);
+  }
+
+  /** What you start a world holding: a creative world's block hotbar, or a survival world's sword and bow. */
+  giveStartingKit() {
+    if (this.rules.creative) CREATIVE_HOTBAR.forEach((id, i) => this.inv.set(i, id));
+    else { this.inv.set(0, SWORD); this.inv.set(1, BOW); }
+    this.slot = FIRST_BLOCK_SLOT;   // survival: an empty hand (digging works straight away; the sword is slot 1, the bow slot 2)
+  }
+
+  /** Puts back what a saved world remembers about the player (where they stand, what they carry, their hearts). */
+  applySavedState(data) {
+    this.pos.set(data.pos.x, data.pos.y, data.pos.z);
+    this.yaw = data.yaw;
+    this.pitch = data.pitch;
+    this.flying = !!data.flying && this.rules.canFly;
+    this.mined = data.mined || 0;
+    this.placed = data.placed || 0;
+    if (Array.isArray(data.inv)) this.inv.load(data.inv);
+    this.slot = clamp(Number.isInteger(data.slot) ? data.slot : this.slot, 0, HOTBAR_SLOTS - 1);
+    if (this.arena && Number.isFinite(data.hp) && data.hp > 0) this.setHp(data.hp);
+    if (data.over && this.rules.permadeath) this.endHardcore(true);
+    this.refreshHotbar();
   }
 
   /** Serializes only the edited chunks (run-length encoded) plus player
@@ -430,6 +478,11 @@ export default class Blockcraft extends Game {
       flying: this.flying,
       mined: this.mined,
       placed: this.placed,
+      settings: this.settings,
+      inv: this.inv.serialize(),
+      slot: this.slot,
+      hp: this.arena ? this.hp : undefined,
+      over: this.over || undefined,
     };
   }
 
@@ -438,7 +491,7 @@ export default class Blockcraft extends Game {
    *  the voxel data — used when nothing actually changed. */
   touchActive() {
     const list = loadWorldList().filter((w) => w.id !== this.worldId);
-    list.unshift({ id: this.worldId, name: this.worldName, seed: this.seed, savedAt: Date.now(), ...(this.pvpWorld ? { pvp: true } : {}), ...(this.cloudAt ? { cloudAt: this.cloudAt } : {}) });
+    list.unshift({ id: this.worldId, name: this.worldName, seed: this.seed, savedAt: Date.now(), settings: this.settings, ...(this.over ? { over: true } : {}), ...(this.pvpWorld ? { pvp: true } : {}), ...(this.cloudAt ? { cloudAt: this.cloudAt } : {}) });
     writeWorldList(list);
     setActiveWorldId(this.worldId);
   }
@@ -540,7 +593,7 @@ export default class Blockcraft extends Game {
     if (!data || typeof data.edits !== 'object' || !data.pos) { this.hud.toast?.("That world's data is damaged", 2600); return false; }
     writeWorldData(id, data);
     const list = loadWorldList().filter((w) => w.id !== id);
-    list.unshift({ id, name: r.meta.name, seed: r.meta.seed, savedAt: Date.now(), cloudAt: r.meta.savedAt, ...(r.meta.pvp ? { pvp: true } : {}) });
+    list.unshift({ id, name: r.meta.name, seed: r.meta.seed, savedAt: Date.now(), cloudAt: r.meta.savedAt, settings: cleanSettings(data.settings), ...(r.meta.pvp ? { pvp: true } : {}) });
     writeWorldList(list);
     this.cloudBlocked.delete(id);
     this.loadWorld(id, true);
@@ -587,7 +640,6 @@ export default class Blockcraft extends Game {
     if (!panel) return;
     this.worldPanel = panel;
 
-    const input = panel.querySelector('.bc-seed-input');
     const viewButtons = [...panel.querySelectorAll('.bc-view')];
     const newButton = panel.querySelector('.bc-new');
     const list = panel.querySelector('.bc-worlds-list');
@@ -595,10 +647,7 @@ export default class Blockcraft extends Game {
     // None of this should reach Input's window-level listeners: a click here
     // must not try to pointer-lock the canvas, and Space in a typed seed
     // must not get eaten by the game's jump-key handling.
-    input?.addEventListener('pointerdown', (e) => e.stopPropagation());
-    input?.addEventListener('keydown', (e) => e.stopPropagation());
     newButton?.addEventListener('pointerdown', (e) => e.stopPropagation());
-    panel.querySelector('.bc-pvp-row')?.addEventListener('pointerdown', (e) => e.stopPropagation());
     list?.addEventListener('pointerdown', (e) => e.stopPropagation());
     for (const b of viewButtons) b.addEventListener('pointerdown', (e) => e.stopPropagation());
 
@@ -618,28 +667,9 @@ export default class Blockcraft extends Game {
       });
     }
 
-    newButton?.addEventListener('click', () => {
-      // Note before disconnecting: it clears this.multiplayer, but not the
-      // ephemeral "mp:" worldId, so this must be checked first or a shared
-      // session's dirty edits would get saved as a junk solo world entry.
-      const wasMultiplayer = this.multiplayer;
-      this.disconnectMultiplayer();   // starting a solo world means leaving whatever shared one is open
-      if (this.dirty && !wasMultiplayer) this.save();   // don't lose progress on the world being left
-      const text = input?.value.trim();
-      const seed = text ? hashSeed(text) : randomSeed();
-      const name = text || `World ${seed}`;
-      const pvp = !!panel.querySelector('.bc-pvp-check')?.checked;
-      this.buildWorld(seed, null, name, String(seed), pvp);
-      this.dirty = false;
-      this.save();
-      this.scheduleCloudSave(true);   // a world you chose to create belongs on your account straight away
-      if (input) input.value = '';
-      this.hud.toast(`NEW ${pvp ? 'PvP ' : ''}WORLD · ${name}`, 1400);
-      this.hud.hint(`New world, seed ${this.seed} · ` + this.controlsHint());
-      this.refreshWorldList();
-      this.audio.good();
-      this.beginPlay();
-    });
+    // New World opens the Create New World screen (name, seed, mode, difficulty, type); that calls createWorld().
+    this.newWorldUi = bindNewWorld(panel, (choices) => this.createWorld(choices));
+    newButton?.addEventListener('click', () => { this.newWorldUi?.open(); this.audio.blip(3); });
 
     // Delegated: the list is re-rendered wholesale on every change, so a
     // listener on each row would just be thrown away each time.
@@ -692,6 +722,49 @@ export default class Blockcraft extends Game {
     if (Account.isSignedIn()) this.cloudRefresh();
   }
 
+  /** Builds and starts the world chosen in the Create New World screen. */
+  createWorld({ name: typed, seedText, settings, pvp }) {
+    // Note before disconnecting: it clears this.multiplayer, but not the
+    // ephemeral "mp:" worldId, so this must be checked first or a shared
+    // session's dirty edits would get saved as a junk solo world entry.
+    const wasMultiplayer = this.multiplayer;
+    this.disconnectMultiplayer();   // starting a solo world means leaving whatever shared one is open
+    if (this.dirty && !wasMultiplayer) this.save();   // don't lose progress on the world being left
+    const seed = seedText ? hashSeed(seedText) : randomSeed();
+    const name = typed || seedText || `World ${seed}`;
+    const id = `${seed}-${Date.now().toString(36)}`;   // two worlds can share a seed now (different modes), so the id is its own
+    this.buildWorld(seed, null, name, id, pvp, settings);
+    this.dirty = false;
+    this.save();
+    this.scheduleCloudSave(true);   // a world you chose to create belongs on your account straight away
+    this.hud.toast(`NEW WORLD · ${name}`, 1400);
+    this.hud.hint(`${describeSettings(this.settings)} · seed ${this.seed} · ` + this.controlsHint());
+    this.refreshWorldList();
+    this.audio.good();
+    this.beginPlay();
+    this.refreshHotbar();
+    this.refreshHearts(true);
+  }
+
+  /** The hardcore game-over buttons: look around the finished world, or delete it. */
+  bindOver() {
+    const el = this.hud.$panel?.querySelector('.bc-over');
+    if (!el) return;
+    el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    el.querySelector('.bc-over-watch')?.addEventListener('click', () => {
+      this.spectating = true; this.dead = false; this.flying = true;
+      this.showOver();
+      this.hud.toast('Watching. You cannot change this world any more.', 2200);
+    });
+    el.querySelector('.bc-over-delete')?.addEventListener('click', async () => {
+      const id = this.worldId;
+      await this.removeWorld(id);
+      this.showOver();
+      this.over = false; this.spectating = false;
+      this.newWorldUi?.open();
+    });
+  }
+
   /** Switches to a different saved world, first saving whatever is currently
    *  in progress so hopping between worlds never loses anything. */
   loadWorld(id, force = false) {
@@ -702,13 +775,8 @@ export default class Blockcraft extends Game {
     const meta = loadWorldList().find((w) => w.id === id);
     const data = meta && loadWorldData(id);
     if (!meta || !data) return;
-    this.buildWorld(meta.seed, data.edits, meta.name, meta.id, !!meta.pvp);
-    this.pos.set(data.pos.x, data.pos.y, data.pos.z);
-    this.yaw = data.yaw;
-    this.pitch = data.pitch;
-    this.flying = !!data.flying;
-    this.mined = data.mined || 0;
-    this.placed = data.placed || 0;
+    this.buildWorld(meta.seed, data.edits, meta.name, meta.id, !!meta.pvp, data.settings ?? meta.settings);
+    this.applySavedState(data);
     this.dirty = false;
     this.touchActive();
     this.hud.toast(`LOADED · ${meta.name}`, 1200);
@@ -738,7 +806,7 @@ export default class Blockcraft extends Game {
       const onCloud = Account.isSignedIn() && (w.cloudOnly || this.cloudIndex.has(w.id));
       return `
         <div class="bc-world-row${current ? ' on' : ''}" data-id="${escapeHtml(w.id)}">
-          <span class="bc-world-name">${onCloud ? '<span class="bc-badge cloud" title="On your account">☁</span> ' : ''}${w.pvp ? '<span class="bc-badge">⚔</span> ' : ''}${escapeHtml(w.name)}</span>
+          <span class="bc-world-name" title="${escapeHtml(describeSettings(w.settings))}">${onCloud ? '<span class="bc-badge cloud" title="On your account">☁</span> ' : ''}${w.pvp ? '<span class="bc-badge">⚔</span> ' : ''}${w.over ? '<span class="bc-badge" title="Hardcore: this world is over">☠</span> ' : ''}${escapeHtml(w.name)}<small class="bc-world-sub">${escapeHtml(describeSettings(w.settings))}</small></span>
           ${current ? '' : `<button class="bc-load">Load</button><button class="bc-del" title="Delete${onCloud ? ' (also from your account)' : ''}">&times;</button>`}
         </div>`;
     }).join('');
@@ -768,7 +836,7 @@ export default class Blockcraft extends Game {
     const panel = this.hud.$panel;
     if (!panel) return;
 
-    panel.querySelectorAll('.bc-slot').forEach((el, i) => {
+    panel.querySelectorAll('.bc-slot[data-i]').forEach((el, i) => {
       el.addEventListener('click', () => this.selectSlot(i));
     });
 
@@ -802,6 +870,9 @@ export default class Blockcraft extends Game {
       this.toggleFly();
     });
     if (flyBtn) flyBtn.style.display = this.pvp ? 'none' : '';
+    const invBtn = panel.querySelector('.bc-btn-inv');
+    invBtn?.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (!this.dead && !this.over) this.invUi?.toggle(); });
+    panel.querySelector('.bc-invbar')?.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (!this.dead && !this.over) this.invUi?.toggle(); });
   }
 
   /* ----------------------------------------------------------- voxel access */
@@ -811,7 +882,7 @@ export default class Blockcraft extends Game {
    *  old fixed-size world used for anything out of bounds. */
   get(x, y, z) {
     x |= 0; y |= 0; z |= 0;
-    if (y < 0 || y >= H) return AIR;
+    if (y < 0 || y >= this.H) return AIR;
     const cx = Math.floor(x / CHUNK);
     const cz = Math.floor(z / CHUNK);
     const data = this.chunkData.get(`${cx},${cz}`);
@@ -856,7 +927,7 @@ export default class Blockcraft extends Game {
    *  queues affected chunks for remeshing. */
   writeVoxel(x, y, z, id) {
     x |= 0; y |= 0; z |= 0;
-    if (y < 0 || y >= H) return false;
+    if (y < 0 || y >= this.H) return false;
     const cx = Math.floor(x / CHUNK);
     const cz = Math.floor(z / CHUNK);
     const key = `${cx},${cz}`;
@@ -911,7 +982,7 @@ export default class Blockcraft extends Game {
         const cz = cz0 + dz;
         const key = `${cx},${cz}`;
         if (this.chunkData.has(key)) continue;
-        const data = this.edits.get(key) || generateChunk(cx, cz, this.seed, this.heightCal);
+        const data = this.edits.get(key) || generateChunk(cx, cz, this.seed, this.heightCal, this.settings.type);
         // This chunk — freshly generated, or one carrying its own earlier
         // local edits — may still be missing edits another player made while
         // it was unloaded here (writeVoxel() can't touch an unloaded chunk's
@@ -967,7 +1038,7 @@ export default class Blockcraft extends Game {
     const solid = { pos: [], uv: [], col: [], idx: [] };
     const alpha = { pos: [], uv: [], col: [], idx: [] };
 
-    for (let y = 0; y < H; y++) {
+    for (let y = 0; y < this.H; y++) {
       for (let z = 0; z < CHUNK; z++) {
         for (let x = 0; x < CHUNK; x++) {
           const wx = cx * CHUNK + x;
@@ -1026,10 +1097,11 @@ export default class Blockcraft extends Game {
     // Chunks keep streaming in and the world stays visible behind the landing
     // screen, but nothing reads player input (and pointer lock never gets
     // requested) until the player has actually chosen a world or server.
-    if (this.playing && !this.dead) {
+    if (this.playing && (this.input.hit('KeyE') || this.input.gpHit(2)) && !this.dead && !this.over && !this.invOpen) this.invUi?.open();   // E (or X on a controller): the inventory
+    if (this.playing && !this.dead && !this.invOpen) {
       this.look(dt);
       this.move(dt);
-      this.interact(dt);
+      if (!this.over) this.interact(dt);
     }
 
     this.debris.update(dt);
@@ -1081,6 +1153,7 @@ export default class Blockcraft extends Game {
     const head = this.get(this.pos.x, this.pos.y + 1.6, this.pos.z);
     this.scene.fog.color.setHex(head === WATER ? 0x2a5f9e : 0xa8cdf5);
 
+    this.updateSurvival(dt);
     this.hud.stat('Mined', this.mined);
     this.hud.stat('Placed', this.placed);
     this.hud.stat('XYZ', `${this.pos.x.toFixed(0)} ${this.pos.y.toFixed(0)} ${this.pos.z.toFixed(0)}`);
@@ -1100,14 +1173,31 @@ export default class Blockcraft extends Game {
     }
   }
 
+  /** Survival's slow dangers: running out of air under water. */
+  updateSurvival(dt) {
+    if (!this.rules.takesDamage || !this.arena || this.dead || !this.playing) return;
+    if (this.get(this.pos.x, this.pos.y + 1.6, this.pos.z) === WATER) {
+      this.air = Math.max(0, this.air - dt);
+      if (this.air <= 0) {
+        this.airHurt -= dt;
+        if (this.airHurt <= 0) { this.airHurt = 1; this.arena.envDamage('host', 2, 'drowning'); }
+      }
+    } else {
+      this.air = Math.min(AIR_SECONDS, this.air + dt * 4);
+      this.airHurt = 0;
+    }
+    if (this.air < AIR_SECONDS - 0.01) this.hud.stat('Air', `${Math.ceil(this.air)}s`);
+    else if (this.hud.stats.has('Air')) { this.hud.stats.get('Air').remove?.(); this.hud.stats.delete('Air'); }
+  }
+
   look(dt) {
     if (this.input.clicked && !this.input.locked) this.input.requestLock();
     if (this.input.locked) {
       this.yaw -= this.input.delta.x * 0.0022;
       this.pitch = clamp(this.pitch - this.input.delta.y * 0.0022, -1.55, 1.55);
     }
-    if (this.input.key('KeyQ')) this.yaw += 2 * dt;
-    if (this.input.key('KeyE')) this.yaw -= 2 * dt;
+    if (this.input.key('KeyQ')) this.yaw += 2 * dt;   // (E opens the inventory, so turning right is R)
+    if (this.input.key('KeyR')) this.yaw -= 2 * dt;
 
     // A gamepad's right stick turns at a steady rate rather than by delta.
     const gx = this.input.gpAxis(2);
@@ -1132,9 +1222,11 @@ export default class Blockcraft extends Game {
    *  each player's own game, so this is a rule of the client, not something
    *  the server can enforce.) */
   toggleFly() {
+    if (this.spectating) { this.flying = true; return; }
+    if (this.rules.survival && !this.pvp) { this.flying = false; return; }
     if (this.pvp) {
       this.flying = false;
-      this.hud.toast('Flying is off in PvP', 900);
+      this.hud.toast(this.rules.survival ? 'You cannot fly in survival' : 'Flying is off in PvP', 900);
       return;
     }
     this.flying = !this.flying;
@@ -1144,7 +1236,8 @@ export default class Blockcraft extends Game {
 
   move(dt) {
     if (this.input.hit('KeyF') || this.input.gpHit(3)) this.toggleFly();
-    if (this.pvp) this.flying = false;   // belt and braces: nothing may leave you flying in a PvP arena
+    if (this.spectating) this.flying = true;
+    else if (this.pvp) this.flying = false;   // belt and braces: nothing may leave you flying in a PvP arena
 
     // Space/A/the jump button all mean "up"; shift/B all mean "down" — each
     // pair does the same double duty (jump vs. fly-up, sprint vs. fly-down).
@@ -1190,6 +1283,15 @@ export default class Blockcraft extends Game {
     this.sweep('y', this.vel.y * dt);
 
     if (this.grounded && falling < -7) this.audio.noise(0.09, { gain: 0.1, cutoff: 300 });
+    // Survival: a fall of more than three blocks hurts, a half-heart for every block beyond.
+    if (this.rules.takesDamage && this.arena && !this.flying && !this.dead) {
+      if (inWater) this.fallPeak = null;
+      else if (!this.grounded) this.fallPeak = this.fallPeak === null ? this.pos.y : Math.max(this.fallPeak, this.pos.y);
+      else {
+        if (this.fallPeak !== null && this.fallPeak - this.pos.y > FALL_SAFE) this.arena.envDamage('host', Math.ceil(this.fallPeak - this.pos.y - FALL_SAFE), 'a fall');
+        this.fallPeak = null;
+      }
+    }
     if (inWater !== this.wasWet) {
       this.audio.noise(0.3, { gain: 0.12, cutoff: 900, sweep: 0.6 });
       this.wasWet = inWater;
@@ -1205,7 +1307,9 @@ export default class Blockcraft extends Game {
       }
     }
 
-    if (this.pos.y < -20) {           // fell out of the world
+    if (this.pos.y < VOID_Y - 8) {    // fell out of the world
+      if (this.rules.takesDamage && this.arena && !this.dead) this.arena.envDamage('host', 6, 'the void');
+      this.fallPeak = null;
       this.pos.copy(this.spawnPos);
       this.vel.set(0, 0, 0);
       this.updateStreaming(true);    // spawn's chunk may since have unloaded behind us
@@ -1300,7 +1404,7 @@ export default class Blockcraft extends Game {
    *  playing; carries it with the camera; and runs the swing (a quick
    *  down-and-across chop) plus a small walking sway. */
   updateSword(dt) {
-    const show = this.playing && !this.dead && HOTBAR[this.slot] === SWORD;
+    const show = this.playing && !this.dead && this.heldItem() === SWORD;
     this.sword.visible = show;
     if (!show) { this.swingT = 0; return; }
     if (this.swingT > 0) {
@@ -1353,7 +1457,7 @@ export default class Blockcraft extends Game {
   /** Shows the bow while it's selected; pulls the string and nocks an arrow
    *  in step with the draw; and keeps it carried with the camera. */
   updateBow(dt) {
-    const show = this.playing && !this.dead && HOTBAR[this.slot] === BOW;
+    const show = this.playing && !this.dead && this.heldItem() === BOW;
     this.bow.visible = show;
     // The little draw meter under the crosshair (its element is rebuilt with the HUD, so re-find it if stale).
     if (!this.chargeEl?.isConnected) this.chargeEl = this.hud.$panel?.querySelector('.bc-charge') ?? null;
@@ -1561,9 +1665,9 @@ export default class Blockcraft extends Game {
     this.cool -= dt;
 
     // Block selection
-    const N = HOTBAR.length;
+    const N = HOTBAR_SLOTS;
     for (let i = 0; i < N; i++) {
-      if (this.input.hit(HOTBAR_KEYS[i])) this.selectSlot(i);   // 1-9, then 0 and -
+      if (this.input.hit(HOTBAR_KEYS[i])) this.selectSlot(i);   // 1-9
     }
     if (this.input.wheel) this.selectSlot((this.slot + (this.input.wheel > 0 ? 1 : -1) + N) % N);
     if (this.input.gpHit(4)) this.selectSlot((this.slot + N - 1) % N);
@@ -1573,17 +1677,19 @@ export default class Blockcraft extends Game {
     this.highlight.visible = !!hit;
     if (hit) this.highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
 
-    // Middle click copies the block you are looking at, if it is on the bar.
+    // Middle click copies the block you are looking at: select it if it is on the bar, or (creative) put it in the slot you hold.
     if (hit && this.input.clickedButton(1)) {
-      const slot = HOTBAR.indexOf(hit.id);
+      const slot = this.inv.slots.findIndex((it, i) => i < HOTBAR_SLOTS && it && it.id === hit.id);
       if (slot >= 0) this.selectSlot(slot);
+      else if (this.rules.infiniteBlocks && hit.id !== AIR && !(this.multiplayer && hit.id > MP_MAX_BLOCK)) { this.inv.set(this.slot, hit.id); this.refreshHotbar(); }
     }
 
     // Holding the sword, the attack button swings it (and hits whoever is under
     // the crosshair); it never digs or places. Without it, a swing at a player
     // in PvP still lands, just as a weak punch, and otherwise digs as normal.
-    const sword = HOTBAR[this.slot] === SWORD;
-    const bow = HOTBAR[this.slot] === BOW;
+    const held = this.heldItem();
+    const sword = held === SWORD;
+    const bow = held === BOW;
     this.atkCool -= dt;
     if (bow) {
       // Hold to draw, let go to loose an arrow — never digs, places or melees.
@@ -1618,11 +1724,14 @@ export default class Blockcraft extends Game {
     const placing = this.input.button(2) || this.input.gpButton(6) || this.touch.place;
     if (placing && hit.prev) {
       const { x, y, z } = hit.prev;
-      if (this.get(x, y, z) === AIR && !this.intersectsPlayer(x, y, z)) {
-        this.set(x, y, z, HOTBAR[this.slot]);
+      // Only a block in your hand can be placed. A multiplayer server does not know the newer blocks, so they stay in single-player.
+      if (typeof held !== 'number' || (this.multiplayer && held > MP_MAX_BLOCK)) return;
+      if (this.get(x, y, z) === AIR && !this.intersectsPlayer(x, y, z) && this.inv.use(this.slot)) {
+        this.set(x, y, z, held);
         this.placed++;
         this.cool = 0.18;
         this.audio.tone(280, 0.06, { type: 'square', gain: 0.09 });
+        if (!this.rules.infiniteBlocks) this.refreshHotbar();
       }
     }
   }
@@ -1649,7 +1758,10 @@ export default class Blockcraft extends Game {
       return;
     }
 
-    const need = hardnessOf(hit.id);
+    // Bedrock holds in survival. In creative everything breaks in one hit, but not faster than every fifth of a second.
+    if (BLOCKS[hit.id].unbreakable && !this.rules.breaksBedrock) { this.crack.visible = false; return; }
+    if (this.mineCool > 0) { this.mineCool -= dt; return; }
+    const need = this.rules.instantBreak ? 0.0001 : hardnessOf(hit.id);
     this.mineT += dt;
     const progress = clamp(this.mineT / need, 0, 1);
 
@@ -1671,7 +1783,12 @@ export default class Blockcraft extends Game {
     this.mined++;
     this.mineKey = null;
     this.mineT = 0;
+    this.mineCool = this.rules.instantBreak ? 0.2 : 0;
     this.crack.visible = false;
+    if (!this.rules.infiniteBlocks) {   // survival: what you dig goes in your inventory (and is lost if it is full)
+      const drop = dropFor(hit.id);
+      if (drop !== null && this.inv.add(drop, 1) === 0) this.refreshHotbar();
+    }
     this.audio.noise(0.13, { gain: 0.15, cutoff: 1200, sweep: 0.4 });
     if (hit.id === 12 || hit.id === 15 || hit.id === 16 || hit.id === 17) this.audio.good();   // a little reward for striking ore
   }
@@ -1823,6 +1940,8 @@ export default class Blockcraft extends Game {
    *  own current world rather than switching to a fresh "Multiplayer" one;
    *  everyone who joins is handed that same seed and its edits so far. */
   async hostMultiplayer() {
+    // Friends who join build the world from its seed alone, so only the ordinary world can be shared.
+    if (this.settings.type !== 'normal') { this.hud.toast('Only a Normal world can be hosted for friends', 2400); return; }
     this.leaveMultiplayer();
     this.netMode = 'host';
     this.netStatus = 'connecting';
@@ -1932,7 +2051,7 @@ export default class Blockcraft extends Game {
       this.hostBroadcast({ t: 'skin', id: pid, skin }, pid);
     } else if (msg.t === 'edit') {
       const x = msg.x | 0, y = msg.y | 0, z = msg.z | 0, b = msg.b | 0;
-      if (y < 0 || y >= H || b < 0 || b >= BLOCKS.length) return;
+      if (y < 0 || y >= this.H || b < 0 || b > MP_MAX_BLOCK) return;
       this.applyRemoteEdit(x, y, z, b);
       this.hostBroadcast({ t: 'edit', x, y, z, b }, pid);
     } else if (msg.t === 'chat') {
@@ -2034,10 +2153,10 @@ export default class Blockcraft extends Game {
     const out = [];
     for (const [key, data] of this.edits) {
       const [cx, cz] = key.split(',').map(Number);
-      const base = generateChunk(cx, cz, this.seed, this.heightCal);
+      const base = generateChunk(cx, cz, this.seed, this.heightCal, this.settings.type);
       const ox = cx * CHUNK;
       const oz = cz * CHUNK;
-      for (let y = 0; y < H; y++) {
+      for (let y = 0; y < this.H; y++) {
         for (let lz = 0; lz < CHUNK; lz++) {
           for (let lx = 0; lx < CHUNK; lx++) {
             const i = (y * CHUNK + lz) * CHUNK + lx;
@@ -2128,7 +2247,7 @@ export default class Blockcraft extends Game {
       this.multiplayer = true;
       this.dirty = false;
       for (const [x, y, z, id] of msg.edits) {
-        if (y >= 0 && y < H && id >= 0 && id < BLOCKS.length) this.applyRemoteEdit(x, y, z, id);
+        if (y >= 0 && y < this.H && id >= 0 && id <= MP_MAX_BLOCK) this.applyRemoteEdit(x, y, z, id);
       }
       this.hasBots = !!msg.bots;
       this.botsHave = null;
@@ -2179,7 +2298,7 @@ export default class Blockcraft extends Game {
     } else if (msg.t === 'edit') {
       const y = msg.y | 0;
       const b = msg.b | 0;
-      if (y >= 0 && y < H && b >= 0 && b < BLOCKS.length) this.applyRemoteEdit(msg.x, y, msg.z, b);
+      if (y >= 0 && y < this.H && b >= 0 && b <= MP_MAX_BLOCK) this.applyRemoteEdit(msg.x, y, msg.z, b);
     } else if (msg.t === 'chat') {
       this.hud.toast(`${msg.name}: ${msg.text}`, 2200);
       this.pushChat(msg.name, msg.text, false);
@@ -2298,19 +2417,27 @@ export default class Blockcraft extends Game {
    *  through the same message handler a network server's messages would. */
   setupLocalArena() {
     this.teardownArena();
+    // A survival world's fighters come from its difficulty (nobody chooses a bot count there); a PvP world keeps the sliders.
+    const surv = this.rules.survival;
+    const level = surv ? (this.rules.botLevel || this.aiLevel) : this.aiLevel;
+    const bots = surv ? (this.settings.type === 'debug' ? 0 : this.rules.hostileBots) : this.botCount;
     this.arena = createArena({
       seed: this.seed,
       pvp: true,
-      botsDefault: this.botCount,
+      botsDefault: bots,
       maxBots: 60,
-      defaultLevel: this.aiLevel,
+      defaultLevel: level,
+      regenScale: surv ? this.rules.regenScale : 1,
+      permadeath: this.rules.permadeath,
+      terrain: shapeFor(this.settings.type),
+      ground: this.settings.type === 'superflat' ? () => FLAT_TOP + 1 : null,
       deliver: (id, msg) => this.arenaDeliver(id, msg),
     });
-    this.arena.addHuman('host', { name: this.playerName, color: '#ffffff', skin: this.skinData, level: this.aiLevel, bots: this.botCount });
+    this.arena.addHuman('host', { name: this.playerName, color: '#ffffff', skin: this.skinData, level, bots });
     this.arena.onMove('host', { x: this.spawnPos.x, y: this.spawnPos.y, z: this.spawnPos.z, yaw: 0, pitch: 0 });
     this.netId = 'host';
     this.pvp = true;
-    this.hasBots = true;
+    this.hasBots = !surv;      // the bots slider belongs to PvP worlds; in survival the difficulty decides
     this.maxHp = 20;
     this.hp = 20;
     this.dead = false;
@@ -2425,7 +2552,8 @@ export default class Blockcraft extends Game {
         this.dead = true;
         this.deaths = msg.deaths | 0;
         this.setHp(0);
-        this.showDeath(`Killed by ${String(msg.byName).slice(0, 16)}`);
+        this.showDeath(msg.by ? `Killed by ${String(msg.byName).slice(0, 16)}` : `You died: ${String(msg.byName).slice(0, 24)}`);
+        if (this.rules.permadeath) this.endHardcore();
       } else if (peer) {
         peer.dead = true;
         peer.deaths = msg.deaths | 0;
@@ -2434,7 +2562,7 @@ export default class Blockcraft extends Game {
       }
       if (killerIsMe) { this.kills = msg.byKills | 0; this.audio.good(); }
       else if (this.netPeers.has(msg.by)) this.netPeers.get(msg.by).kills = msg.byKills | 0;
-      const line = `${String(msg.byName).slice(0, 16)} killed ${String(msg.name).slice(0, 16)}`;
+      const line = msg.by ? `${String(msg.byName).slice(0, 16)} killed ${String(msg.name).slice(0, 16)}` : `${String(msg.name).slice(0, 16)} died: ${String(msg.byName).slice(0, 24)}`;
       this.pushChat('⚔', line, false);
       this.hud.toast(killerIsMe ? `You killed ${String(msg.name).slice(0, 16)}` : line, 1800);
       this.refreshMultiplayerPanel();
@@ -2591,6 +2719,24 @@ export default class Blockcraft extends Game {
     void el.offsetWidth;   // restart the transition
     el.style.transition = 'opacity .5s ease-out';
     el.style.opacity = '0';
+  }
+
+  /**
+   * A hardcore world ends the moment you die: it is saved as over, and you can watch the world fly-through or delete it.
+   * `loaded` is true when a world that had already ended is being opened again.
+   */
+  endHardcore(loaded = false) {
+    this.over = true;
+    this.dead = true;
+    this.arena?.stop();   // nothing more happens in a finished world (and no respawn)
+    if (!loaded) { this.dirty = true; this.save(); this.scheduleCloudSave(true); }
+    this.showOver();
+  }
+
+  showOver() {
+    const el = this.hud.$panel?.querySelector('.bc-over');
+    if (el) el.hidden = !(this.over && !this.spectating);
+    this.showDeath(this.over && !this.spectating ? 'Hardcore: this world is over' : null);
   }
 
   showDeath(text) {
@@ -2890,20 +3036,58 @@ export default class Blockcraft extends Game {
       && y + 1 > this.pos.y && y < this.pos.y + 1.8;
   }
 
+  /** Everything the creative palette offers: the tools, then every block (a multiplayer world only knows the original ones). */
+  paletteItems() {
+    const out = [SWORD, BOW];
+    for (let id = 1; id < BLOCKS.length; id++) if (!(this.multiplayer && id > MP_MAX_BLOCK)) out.push(id);
+    return out;
+  }
+
+  /** What is in your hand: a block id, 'sword', 'bow', or null for an empty hand. */
+  heldItem() { return this.inv.idAt(this.slot); }
+
   selectSlot(i) {
-    this.slot = i;
+    this.slot = clamp(i | 0, 0, HOTBAR_SLOTS - 1);
     this.refreshHotbar();
     this.audio.blip(2);
+  }
+
+  /** The name of a block or tool. */
+  itemName(id) { return id === SWORD ? 'Sword' : id === BOW ? 'Bow' : BLOCKS[id]?.name ?? ''; }
+
+  /** A small picture of a block (a piece of the texture atlas) or tool, as HTML. */
+  iconHtml(id) {
+    if (id === SWORD) return SWORD_ICON;
+    if (id === BOW) return BOW_ICON;
+    const b = BLOCKS[id];
+    if (!b) return '';
+    if (this.atlasUrl) {
+      const tile = b.tiles[1] ?? b.tiles[0];
+      const col = tile % ATLAS_N;
+      const row = Math.floor(tile / ATLAS_N);
+      const size = 28;
+      return `<span class="bc-ico" style="width:${size}px;height:${size}px;background-image:url(${this.atlasUrl});background-size:${size * ATLAS_N}px ${size * ATLAS_N}px;background-position:-${col * size}px -${row * size}px"></span>`;
+    }
+    return `<span class="bc-swatch" style="background:${SWATCH[id] ?? '#888'}"></span>`;
   }
 
   refreshHotbar() {
     const el = this.hud.$panel?.querySelector('.bc-hotbar');
     if (!el) return;
-    el.querySelectorAll('.bc-slot').forEach((s, i) => {
+    el.querySelectorAll('.bc-slot[data-i]').forEach((s, i) => {
       s.classList.toggle('on', i === this.slot);
+      const it = this.inv.get(i);
+      const key = `${it ? it.id : ''}:${this.rules.infiniteBlocks ? '' : it ? it.n : ''}`;
+      if (s.dataset.k !== key) {   // only touch the slots that changed
+        s.dataset.k = key;
+        s.querySelector('.bc-slot-item').innerHTML = it ? this.iconHtml(it.id) : '';
+        const n = s.querySelector('.bc-count');
+        if (n) n.textContent = it && !this.rules.infiniteBlocks && it.n > 1 ? it.n : '';
+      }
     });
     const label = this.hud.$panel.querySelector('.bc-name');
-    if (label) label.textContent = HOTBAR[this.slot] === SWORD ? 'Sword' : HOTBAR[this.slot] === BOW ? 'Bow' : BLOCKS[HOTBAR[this.slot]].name;
+    if (label) label.textContent = this.itemName(this.heldItem());
+    this.invUi?.refresh?.();
   }
 
   dispose() {
@@ -2920,7 +3104,7 @@ export default class Blockcraft extends Game {
 /** A handful of flat slabs drifting overhead, well above the build height.
  *  Spawns near the origin — driftClouds() re-centers them on the player
  *  every frame, so this starting spread only matters for the first moment. */
-function buildClouds() {
+function buildClouds(height = H) {
   const group = new THREE.Group();
   const mat = new THREE.MeshBasicMaterial({
     color: 0xffffff, transparent: true, opacity: 0.72, depthWrite: false,
@@ -2931,7 +3115,7 @@ function buildClouds() {
     const d = 8 + rng() * 16;
     const span = 110;
     const cloud = new THREE.Mesh(new THREE.BoxGeometry(w, 2 + rng() * 2, d), mat);
-    cloud.position.set(rng() * span * 2 - span, H + 14 + rng() * 10, rng() * span * 2 - span);
+    cloud.position.set(rng() * span * 2 - span, height + 14 + rng() * 10, rng() * span * 2 - span);
     cloud.userData.speed = 0.7 + rng() * 1.1;
     group.add(cloud);
   }
@@ -3003,13 +3187,22 @@ function pvpHtml() {
       .bc-death { position:absolute; inset:0; display:grid; place-content:center; text-align:center;
         background:rgba(120,0,0,.5); pointer-events:none; color:#fff; }
       .bc-death[hidden] { display:none; }
+      .bc-over { position:absolute; inset:0; display:grid; place-items:end center; padding-bottom:90px; pointer-events:none; z-index:4; }
+      .bc-over[hidden] { display:none; }
+      .bc-over-card { pointer-events:auto; background:rgba(20,0,0,.82); border:1px solid rgba(255,120,110,.5); border-radius:12px; padding:14px 20px; text-align:center; color:#fff; }
+      .bc-over-card h2 { margin:0 0 4px; font:800 22px system-ui; }
+      .bc-over-card p { margin:0 0 10px; font:600 13px system-ui; opacity:.85; }
+      .bc-over-card button { margin:0 4px; padding:8px 14px; border-radius:8px; border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.12); color:#fff; font:800 12px system-ui; cursor:pointer; }
+      .bc-over-delete { background:rgba(255,90,80,.4) !important; }
       .bc-death h2 { margin:0 0 6px; font:800 44px system-ui; text-shadow:0 4px 14px rgba(0,0,0,.6); }
       .bc-death p { margin:0; font:600 16px system-ui; opacity:.9; }
     </style>
     <div class="bc-hurt"></div>
     <div class="bc-gear" hidden></div>
     <div class="bc-hearts" hidden></div>
-    <div class="bc-death" hidden><h2>You died</h2><p class="bc-death-by"></p><p>Respawning…</p></div>`;
+    <div class="bc-death" hidden><h2>You died</h2><p class="bc-death-by"></p><p>Respawning…</p></div>
+    <div class="bc-over" hidden><div class="bc-over-card"><h2>Game over</h2><p>You died in a hardcore world, so it is over for good.</p>
+      <div><button type="button" class="bc-over-watch">Watch the world</button><button type="button" class="bc-over-delete">Delete this world</button></div></div></div>`;
 }
 
 /* ------------------------------------------------------------- generation */
@@ -3017,9 +3210,9 @@ function pvpHtml() {
 /** Whether world column (x,z) roots a tree, and if so its trunk height — a
  *  pure function of the column, so it comes out the same regardless of
  *  which chunk asks (needed since a canopy can cross into a neighbour). */
-function treeAt(x, z, seed, cal) {
-  const h = heightAt(x, z, seed, cal);
-  if (h < SEA + 2 || h > 26) return null;               // underwater/beach or above the treeline
+function treeAt(x, z, seed, cal, type = 'normal') {
+  const h = heightAt(x, z, seed, cal, shapeFor(type));
+  if (h < SEA + 2 || h > linesFor(type).treeLine) return null;               // underwater/beach or above the treeline
   if (hash2(x, z, seed ^ 0x5eed) > 0.012) return null;   // ~1.2% of eligible columns
   return { y: h, trunk: 4 + Math.floor(hash2(x, z, seed ^ 0x7a11) * 3) };
 }
@@ -3029,8 +3222,13 @@ function treeAt(x, z, seed, cal) {
  *  blocks). Deterministic from (cx, cz, seed) alone — regenerating the same
  *  chunk always reproduces the same terrain, which is what lets an infinite
  *  world be saved as "just the edits" instead of the whole thing. */
-function generateChunk(cx, cz, seed, cal) {
-  const data = new Uint8Array(CHUNK * H * CHUNK);
+function generateChunk(cx, cz, seed, cal, type = 'normal') {
+  const Hw = heightOfType(type);                 // Amplified worlds are taller
+  if (type === 'superflat') return generateFlatChunk(CHUNK, Hw);
+  if (type === 'debug') return generateDebugChunk(cx, cz, CHUNK, Hw, debugLayout(BLOCKS.length));
+  const shape = shapeFor(type);
+  const lines = linesFor(type);
+  const data = new Uint8Array(CHUNK * Hw * CHUNK);
   const idx = (lx, y, lz) => (y * CHUNK + lz) * CHUNK + lx;
   const ox = cx * CHUNK;
   const oz = cz * CHUNK;
@@ -3038,7 +3236,7 @@ function generateChunk(cx, cz, seed, cal) {
   const heights = new Int16Array(CHUNK * CHUNK);
   for (let lz = 0; lz < CHUNK; lz++) {
     for (let lx = 0; lx < CHUNK; lx++) {
-      const h = heightAt(ox + lx, oz + lz, seed, cal);
+      const h = heightAt(ox + lx, oz + lz, seed, cal, shape);
       heights[lz * CHUNK + lx] = h;
       const beach = h <= SEA + 1;
 
@@ -3055,13 +3253,13 @@ function generateChunk(cx, cz, seed, cal) {
       }
 
       // Snow caps
-      if (h > 26) data[idx(lx, h, lz)] = 13;
+      if (h > lines.snowLine) data[idx(lx, h, lz)] = 13;
     }
   }
 
   // Caves. Carved from 3D noise, but never within three blocks of the surface:
   // that crust is what stops the sea draining into them and the hills going hollow.
-  for (let y = 2; y < H - 6; y++) {
+  for (let y = 2; y < Hw - 6; y++) {
     for (let lz = 0; lz < CHUNK; lz++) {
       for (let lx = 0; lx < CHUNK; lx++) {
         const i = idx(lx, y, lz);
@@ -3105,14 +3303,14 @@ function generateChunk(cx, cz, seed, cal) {
   const MARGIN = 3;
   for (let wz = oz - MARGIN; wz < oz + CHUNK + MARGIN; wz++) {
     for (let wx = ox - MARGIN; wx < ox + CHUNK + MARGIN; wx++) {
-      const tree = treeAt(wx, wz, seed, cal);
+      const tree = treeAt(wx, wz, seed, cal, type);
       if (!tree) continue;
       const { y, trunk } = tree;
       for (let i = 1; i <= trunk; i++) {
         const lx = wx - ox;
         const lz = wz - oz;
         const yy = y + i;
-        if (lx >= 0 && lx < CHUNK && lz >= 0 && lz < CHUNK && yy < H) data[idx(lx, yy, lz)] = 5;
+        if (lx >= 0 && lx < CHUNK && lz >= 0 && lz < CHUNK && yy < Hw) data[idx(lx, yy, lz)] = 5;
       }
       const top = y + trunk;
       for (let dy = -2; dy <= 1; dy++) {
@@ -3126,7 +3324,7 @@ function generateChunk(cx, cz, seed, cal) {
             const lx = leafX - ox;
             const lz = leafZ - oz;
             const yy = top + dy;
-            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || yy >= H) continue;
+            if (lx < 0 || lx >= CHUNK || lz < 0 || lz >= CHUNK || yy >= Hw) continue;
             const i = idx(lx, yy, lz);
             if (data[i] === AIR) data[i] = 6;
           }
@@ -3366,7 +3564,7 @@ function importWorldsBundle(json) {
 
 /* ------------------------------------------------------------------ atlas */
 
-const ATLAS_N = 5;      // 5 x 5 tiles
+const ATLAS_N = 6;      // 6 x 6 tiles
 const TILE = 16;        // pixels per tile
 
 function tileUV(tile, u, v) {
@@ -3486,6 +3684,9 @@ function buildAtlas() {
   const spines = ['#c0392b', '#2980b9', '#27ae60', '#f1c40f', '#8e44ad', '#ecf0f1'];
   for (const y0 of [1, 9]) for (let x = 0; x < TILE; x++) { const col = spines[((rng() * spines.length) | 0)]; for (let y = y0; y < y0 + 6; y++) px(24, x, y, x % 3 === 2 ? '#3b2a17' : col); }
 
+  speckle(25, '#3b3b42', ['#55555e', '#26262c', '#6b6b74', '#1b1b20']);        // bedrock: dark, rough, with pale flecks
+  for (let i = 0; i < 18; i++) { const x = (rng() * (TILE - 2)) | 0; const y = (rng() * (TILE - 2)) | 0; px(25, x, y, '#85858f'); px(25, x + 1, y + 1, '#16161a'); }
+
   const tex = new THREE.CanvasTexture(c);
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.NearestFilter;
@@ -3510,10 +3711,11 @@ const SWORD_ICON = `<svg class="bc-sword-icon" viewBox="0 0 32 32" width="30" he
 </svg>`;
 
 function hotbarHtml() {
-  const slots = HOTBAR.map((id, i) => `
-    <div class="bc-slot${i === FIRST_BLOCK_SLOT ? ' on' : ''}">
-      <span class="bc-key">${i < 9 ? i + 1 : i === 9 ? 0 : i === 10 ? '-' : ''}</span>
-      ${id === SWORD ? SWORD_ICON : id === BOW ? BOW_ICON : `<span class="bc-swatch" style="background:${SWATCH[id]}"></span>`}
+  const slots = Array.from({ length: HOTBAR_SLOTS }, (_, i) => `
+    <div class="bc-slot" data-i="${i}">
+      <span class="bc-key">${i + 1}</span>
+      <span class="bc-slot-item"></span>
+      <span class="bc-count"></span>
     </div>`).join('');
   return `
     <style>
@@ -3524,7 +3726,7 @@ function hotbarHtml() {
       .bc-cross:before { left:8px; top:0; width:2px; height:18px; }
       .bc-cross:after { top:8px; left:0; height:2px; width:18px; }
       .bc-hotbar { position:absolute; left:50%; bottom:56px; transform:translateX(-50%);
-        display:flex; gap:4px; padding:4px; background:rgba(10,14,24,.55); max-width:96vw; flex-wrap:wrap; justify-content:center;
+        display:flex; gap:4px; padding:4px; background:rgba(10,14,24,.55); max-width:96vw; justify-content:center;
         border:1px solid rgba(255,255,255,.15); border-radius:8px; }
       .bc-slot { position:relative; width:44px; height:44px; border-radius:5px;
         border:2px solid rgba(255,255,255,.12); display:grid; place-items:center;
@@ -3532,6 +3734,9 @@ function hotbarHtml() {
       .bc-slot.on { border-color:#fff; background:rgba(255,255,255,.12); }
       .bc-key { position:absolute; top:1px; left:4px; font:700 9px system-ui; color:rgba(255,255,255,.6); }
       .bc-swatch { width:26px; height:26px; border-radius:3px; box-shadow:inset 0 -8px 10px rgba(0,0,0,.35); }
+      .bc-ico { display:block; image-rendering:pixelated; border-radius:2px; box-shadow:inset 0 -6px 8px rgba(0,0,0,.28), 0 0 0 1px rgba(0,0,0,.35); }
+      .bc-slot-item { display:grid; place-items:center; pointer-events:none; }
+      .bc-count { position:absolute; right:3px; bottom:1px; font:800 12px system-ui; color:#fff; text-shadow:0 1px 3px #000, 0 0 2px #000; pointer-events:none; }
       .bc-charge { position:absolute; left:50%; top:calc(50% + 26px); width:70px; height:6px; transform:translateX(-50%);
         background:rgba(0,0,0,.45); border:1px solid rgba(255,255,255,.4); border-radius:4px; overflow:hidden; pointer-events:none; }
       .bc-charge-fill { height:100%; width:0; background:#ffd83f; }
@@ -3541,7 +3746,7 @@ function hotbarHtml() {
     <div class="bc-cross"></div>
     <div class="bc-name">Grass</div>
     <div class="bc-charge" hidden><div class="bc-charge-fill"></div></div>
-    <div class="bc-hotbar">${slots}</div>`;
+    <div class="bc-hotbar">${slots}<div class="bc-slot bc-invbar" title="Inventory (E)"><span class="bc-key">E</span><span class="bc-slot-item" style="font:800 11px system-ui;color:#fff">INV</span></div></div>`;
 }
 
 /** Joystick, look pad and action buttons — hidden by default, shown only when
@@ -3574,6 +3779,7 @@ function touchHtml() {
       .bc-btn-jump { right:22px; bottom:calc(174px + env(safe-area-inset-bottom,0px)); }
       .bc-btn-fly { right:92px; bottom:calc(228px + env(safe-area-inset-bottom,0px));
         width:50px; height:50px; font-size:9px; }
+      .bc-btn-inv { right:162px; bottom:calc(96px + env(safe-area-inset-bottom,0px)); width:50px; height:50px; font-size:10px; }
     </style>
     <div class="bc-touch">
       <div class="bc-look"></div>
@@ -3582,6 +3788,7 @@ function touchHtml() {
       <div class="bc-btn bc-btn-place">PLACE</div>
       <div class="bc-btn bc-btn-jump">UP</div>
       <div class="bc-btn bc-btn-fly">FLY</div>
+      <div class="bc-btn bc-btn-inv">INV</div>
     </div>`;
 }
 
@@ -3624,6 +3831,7 @@ function worldHtml() {
         border-radius:5px; padding:3px 5px; background:rgba(255,255,255,.05); font-size:11px; }
       .bc-world .bc-world-row.on { background:rgba(110,231,255,.16); }
       .bc-world .bc-world-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .bc-world .bc-world-sub { display:block; color:rgba(255,255,255,.5); font-size:9px; overflow:hidden; text-overflow:ellipsis; }
       .bc-world .bc-load, .bc-world .bc-del { border:none; border-radius:4px; cursor:pointer;
         font:700 10px inherit; padding:2px 6px; color:#fff; background:rgba(255,255,255,.14); }
       .bc-world .bc-del { padding:2px 7px; background:rgba(255,90,80,.3); }
@@ -3635,10 +3843,7 @@ function worldHtml() {
     </style>
     <div class="bc-world">
       <div class="bc-acct"></div>
-      <div class="bc-label">New world seed</div>
-      <input class="bc-seed-input" type="text" placeholder="random" maxlength="24" />
-      <label class="bc-pvp-row" title="A PvP world has hearts, fighting and AI bots (Multiplayer panel → Bots)"><input type="checkbox" class="bc-pvp-check" /> PvP mode (hearts + bots)</label>
-      <button class="bc-new">New World</button>
+      <button class="bc-new">New World…</button>
       <div class="bc-label">View distance</div>
       <div class="bc-views">${views}</div>
       <div class="bc-label">Your worlds</div>
@@ -3855,5 +4060,6 @@ function bindLook(zone, look) {
 const SWATCH = {
   1: '#6bbf3a', 3: '#8c8c96', 4: '#ecdfab', 5: '#6e4a2a', 6: '#3f9a2a',
   8: '#bd8f56', 9: '#a94a3a', 10: '#87878f', 11: '#cdeaf5',
-  17: '#ffd35a', 18: '#b8e6ff', 19: '#d9352b', 20: '#2f5fd8', 21: '#f2c92b', 22: '#3fae3a', 23: '#8b6a3a',
+  17: '#ffd35a', 18: '#b8e6ff', 19: '#d9352b', 20: '#2f5fd8', 21: '#f2c92b', 22: '#3fae3a', 23: '#8b6a3a', 24: '#3b3b42',
+  2: '#8b6239', 7: '#2e72e6', 12: '#ffd83f', 13: '#f6faff', 14: '#1a1526', 15: '#2a2a30', 16: '#8c8c96',
 };

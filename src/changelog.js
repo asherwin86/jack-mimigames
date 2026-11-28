@@ -2,6 +2,10 @@
  *  menu, under the trailer. Keep entries brief; this isn't a commit log. */
 export const CHANGELOG = [
   {
+    title: 'Blockcraft: new world screen, modes, world types and an inventory',
+    detail: 'New World now opens a Create New World screen. Choose Survival, Creative or Hardcore, a difficulty (Peaceful, Easy, Normal, Hard) and a world type: Normal, Amplified (tall steep mountains), Superflat or Debug (every block in a grid). In survival you have hearts, dig blocks into your inventory, use them up when you build, and can be hurt by falls, drowning and fighters. Hardcore is one life: when you die the world is over. Press E for the inventory: a free-block palette in creative, a 36-slot backpack in survival. Bedrock is a new block. The Nether, the End and new textures are coming next.',
+  },
+  {
     title: 'The finder opens the game for you',
     detail: 'When your search leaves exactly one game, or you type a game\'s whole name, the menu now says Opening it and goes into the game after a moment. Keep typing or press Escape to stay on the menu, and press Enter to go in straight away. When several games match, nothing opens by itself: type more of the name, or press the one you want.',
   },

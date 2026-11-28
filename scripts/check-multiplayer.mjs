@@ -130,16 +130,15 @@ try {
   await readA.expect('move');   // wait for the sentinel to land, then check nothing snuck in ahead of it
   ok('an out-of-range edit is dropped, not relayed', !readA.all.some((m) => m.t === 'edit' && m.y === 999));
 
-  // Block id 17 is one past the last real block (BLOCKS has 17 entries, ids
-  // 0-16) — a client meshing an id that far out of range would crash, so the
-  // server must reject it rather than just cap at "some big number".
-  b.send(JSON.stringify({ t: 'edit', x: 5, y: 5, z: 5, b: 17 }));
-  b.send(JSON.stringify({ t: 'edit', x: 6, y: 6, z: 6, b: 16 }));   // the actual highest valid id — should go through
+  // Block id 24 is one past the last block a server knows (ids 0-23; the newer blocks, like bedrock, are single-player only) —
+  // a client meshing an id that far out of range would crash, so the server must reject it rather than just cap at "some big number".
+  b.send(JSON.stringify({ t: 'edit', x: 5, y: 5, z: 5, b: 24 }));
+  b.send(JSON.stringify({ t: 'edit', x: 6, y: 6, z: 6, b: 23 }));   // the actual highest valid id — should go through
   b.send(JSON.stringify({ t: 'move', x: 9, y: 9, z: 9, yaw: 0, pitch: 0 }));   // sentinel
   await readA.expect('move');
-  const edits17vs16 = readA.all.filter((m) => m.t === 'edit' && (m.x === 5 || m.x === 6));
-  ok('block id 17 (one past the last real block) is rejected', !edits17vs16.some((m) => m.b === 17));
-  ok('block id 16 (the actual highest valid block) is accepted', edits17vs16.some((m) => m.b === 16));
+  const edits24vs23 = readA.all.filter((m) => m.t === 'edit' && (m.x === 5 || m.x === 6));
+  ok('block id 24 (one past the last block a server knows) is rejected', !edits24vs23.some((m) => m.b === 24));
+  ok('block id 23 (the actual highest valid block) is accepted', edits24vs23.some((m) => m.b === 23));
 
   // Outside --pvp there are no hearts: a "hit" must do nothing at all.
   a.send(JSON.stringify({ t: 'move', x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }));
