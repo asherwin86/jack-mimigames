@@ -1,0 +1,9 @@
+v1.0.75  -  5 Dec 2026
+New bonus game: Corruption
+--------------------------
+A 101st game after the 100. It draws a copy of the arcade menu that looks like the real one: the red and blue turning 100 Mimi Games title, the search box and chips, and blue game cards that keep turning, with the real names and blurbs (the first 20 games). A Corruption Panel lets you wreck it.
+The panel has a corruption level slider, and switches for glitch colours, scrambled names, wobble and tilt, melt, TV static, flip upside down, blackout and tearing bars.
+Corruption can spread on its own from tile to tile, at a speed you choose. Buttons: Corrupt one, Burst, Corrupt all, Repair all and Crash it (a fake blue crash screen you click to reboot).
+Click a tile to corrupt it, Shift-click to repair it, or flip the Click does switch to Repair. Space corrupts a random tile, R repairs everything, C hides the panel.
+It is only a copy: nothing it does reaches the real arcade, your scores, your settings or your Rocoins, and nothing is saved when you leave.
+The menu line now reads 100 games + 1 bonus.

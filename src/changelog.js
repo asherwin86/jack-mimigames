@@ -2,6 +2,10 @@
  *  menu, under the trailer. Keep entries brief; this isn't a commit log. */
 export const CHANGELOG = [
   {
+    title: 'New bonus game: Corruption',
+    detail: 'A 101st game after the 100. It shows a copy of this menu that looks just like the real one (the turning title, search box and chips, and the blue game cards) and a Corruption Panel to wreck it with: a corruption slider, glitch colours, scrambled names, wobble, melt, TV static, flip, blackout, tearing bars, spreading corruption, a burst, corrupt or repair everything, and a fake crash screen. Click a tile to corrupt it and Shift-click to repair it. It is only a copy: nothing it does reaches the real arcade, your scores, your settings or your Rocoins, and nothing is saved when you leave.',
+  },
+  {
     title: 'Blockcraft: new world screen, modes, world types and an inventory',
     detail: 'New World now opens a Create New World screen. Choose Survival, Creative or Hardcore, a difficulty (Peaceful, Easy, Normal, Hard) and a world type: Normal, Amplified (tall steep mountains), Superflat or Debug (every block in a grid). In survival you have hearts, dig blocks into your inventory, use them up when you build, and can be hurt by falls, drowning and fighters. Hardcore is one life: when you die the world is over. Press E for the inventory: a free-block palette in creative, a 36-slot backpack in survival. Bedrock is a new block. The Nether, the End and new textures are coming next.',
   },

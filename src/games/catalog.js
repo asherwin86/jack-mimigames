@@ -521,6 +521,12 @@ export const CATALOG = [
     blurb: 'Fling balls at wooden and stone towers and pop every green pig. Three levels, four shots each, bonus for shots to spare.',
     controls: 'Drag back and release to fire', unit: 'pts',
   },
+  {
+    id: 'corruption', n: 101, name: 'Corruption', tags: ['sandbox', 'glitch'],
+    blurb: 'A bonus game: a copy of the arcade menu and a corruption panel to wreck it with. Glitch it, scramble it, melt it, crash it. It is only a copy, so the real arcade is never touched.',
+    controls: 'Click a tile to corrupt it (Shift-click repairs) · use the panel on the right · C hides it · Space corrupts a random tile',
+    unit: 'tiles', sandbox: true,
+  },
 ];
 
 export const BY_ID = new Map(CATALOG.map((e) => [e.id, e]));

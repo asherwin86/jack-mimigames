@@ -45,6 +45,7 @@ export const GOALS = {
   'orbit-dodge':      [5, 12, 25],
   'artillery-duel':   [300, 700, 1200],
   'blockcraft':       [10, 30, 90],
+  'corruption':       [3, 8, 20],
   'fruit-slice':      [15, 40, 90],
   'wrecking-ball':    [15, 40, 80],
   'frog-hopper':      [2, 5, 10],

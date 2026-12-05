@@ -29,6 +29,7 @@
     "check:admin-console": "node scripts/check-admin-console.mjs",
     "check:host": "node scripts/check-host.mjs",
     "check:finder": "node scripts/check-finder.mjs",
+    "check:corruption": "node scripts/check-corruption.mjs",
     "check:bc-rules": "node scripts/check-blockcraft-rules.mjs",
     "check:bc-worlds": "node scripts/check-blockcraft-worlds.mjs",
     "check:bc-modes": "node scripts/check-blockcraft-modes.mjs",

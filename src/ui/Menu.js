@@ -226,7 +226,7 @@ export class Menu {
   _tagline(seasonal) {
     const theme = seasonal ? themeFor(new Date(), seasonOverride()) : null;
     const left = timeLeftText();
-    return `${CATALOG.length} of ${TARGET} built &middot; every one rendered in 3D${theme ? ` &middot; <span class="season-tag">${theme.label}</span>` : ''}${left ? ` &middot; <span class="pc-left">${left}</span>` : ''}`;
+    return `${CATALOG.length > TARGET ? `${TARGET} games + ${CATALOG.length - TARGET} bonus` : `${CATALOG.length} of ${TARGET} built`} &middot; every one rendered in 3D${theme ? ` &middot; <span class="season-tag">${theme.label}</span>` : ''}${left ? ` &middot; <span class="pc-left">${left}</span>` : ''}`;
   }
 
   /** Reflects the props setting on the button, for when Shift flips it. */
