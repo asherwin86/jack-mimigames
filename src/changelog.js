@@ -2,8 +2,8 @@
  *  menu, under the trailer. Keep entries brief; this isn't a commit log. */
 export const CHANGELOG = [
   {
-    title: 'New bonus game: Corruption',
-    detail: 'A 101st game after the 100. It shows a copy of this menu that looks just like the real one (the turning title, search box and chips, and the blue game cards) and a Corruption Panel to wreck it with: a corruption slider, glitch colours, scrambled names, wobble, melt, TV static, flip, blackout, tearing bars, spreading corruption, a burst, corrupt or repair everything, and a fake crash screen. Click a tile to corrupt it and Shift-click to repair it. It is only a copy: nothing it does reaches the real arcade, your scores, your settings or your Rocoins, and nothing is saved when you leave.',
+    title: 'Corruption now looks exactly like the real menu',
+    detail: 'The bonus game Corruption now shows a copy of this whole menu built from the real one: the rainbow sky and floating props, the turning title, the trailer and the What is new box, the search box and buttons, the chips and all the game tiles, with a Corruption Panel to wreck it with: a corruption slider, glitch colours, scrambled names, wobble, melt, TV static, flip, blackout, tearing bars, spreading corruption, a burst, corrupt or repair everything, and a fake crash screen. Click a tile to corrupt it and Shift-click to repair it. It is only a copy: nothing it does reaches the real arcade, your scores, your settings or your Rocoins, and nothing is saved when you leave.',
   },
   {
     title: 'Blockcraft: new world screen, modes, world types and an inventory',

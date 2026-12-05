@@ -9,23 +9,21 @@ import { glitchText, EFFECTS } from '../src/games/corruption.js';
 import { CATALOG } from '../src/games/catalog.js';
 
 const store = new Map();
+globalThis.window = globalThis; globalThis.innerWidth = 1280; globalThis.innerHeight = 800;
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
 
 const e = CATALOG.find((x) => x.id === 'corruption');
 check(e && e.sandbox === true && e.n === 101, 'corruption: is a sandbox bonus game after the 100');
 
 const { game, step, result } = await boot('corruption', 5);
-check(game.tiles.length === 20, 'corruption: the copy has 20 tiles');
+check(!!game.backdrop, 'corruption: it uses the arcade\'s own backdrop (sky and floating props)');
+check(game.tiles.length === CATALOG.length && CATALOG.length === 101, 'corruption: the copy has a tile for every game (101)');
 check(game.tiles.every((t) => t.cur === 0) && game.stats().broken === 0, 'corruption: it starts clean');
 check(game.tiles[0].name === 'Cube Dodger', 'corruption: tiles carry the real game names (a copy)', game.tiles[0].name);
 
-// it looks like the real menu: cards with the real blurbs that turn around, and a red/blue/red title
-check(game.tiles[0].blurb === CATALOG[0].blurb && game.tiles[0].tag === CATALOG[0].tags[0], 'corruption: each card carries the real blurb and tag');
-const y0 = game.tiles[2].group.rotation.y; step(30);
-check(Math.abs(game.tiles[2].group.rotation.y - y0) > 0.5, 'corruption: the cards turn around all the time, like the real menu');
-check(game.tiles[1].group.rotation.y !== game.tiles[2].group.rotation.y, 'corruption: ...each part-way through its turn');
-const b0 = game.banner.rotation.y; step(30);
-check(game.banner.rotation.y !== b0, 'corruption: the title turns around too');
+// it is a copy of the real menu's data: real names, blurbs and tags, in order
+check(game.tiles[0].blurb === CATALOG[0].blurb && game.tiles[0].tag === CATALOG[0].tags[0] && game.tiles[0].num === '#001', 'corruption: each tile carries the real number, blurb and tag');
+check(game.tiles[100].name === 'Corruption', 'corruption: ...including the bonus game itself, last');
 
 // clicking a tile corrupts it, then it takes a moment to show
 const t = game.tiles[7];
@@ -49,16 +47,16 @@ game.act('tool-corrupt'); game.repairAll();
 game.act('random'); check(game.tiles.filter((x) => x.goal === 1).length === 1, 'corruption: "Corrupt one" breaks exactly one tile');
 game.act('burst'); check(game.tiles.filter((x) => x.goal === 1).length === 9, 'corruption: "Burst" breaks eight more');
 game.act('all'); step(150);
-check(game.stats().broken === 20 && game.stats().avg > 0.95, 'corruption: "Corrupt all" breaks the whole copy');
+check(game.stats().broken === game.tiles.length && game.stats().avg > 0.95, 'corruption: "Corrupt all" breaks the whole copy');
 game.act('repair'); step(120);
 check(game.stats().broken === 0 && game.level === 0, 'corruption: "Repair all" restores everything');
 
 // the level slider
 game.setLevel(0.5); step(150);
 const half = game.stats().broken;
-check(half >= 4 && half <= 16, 'corruption: the level slider at 50% breaks about half', String(half));
+check(half >= 38 && half <= 66, 'corruption: the level slider at 50% breaks about half', String(half));
 game.setLevel(1); step(150);
-check(game.stats().broken === 20, 'corruption: ...and 100% breaks everything');
+check(game.stats().broken === game.tiles.length, 'corruption: ...and 100% breaks everything');
 game.setLevel(0); step(150);
 check(game.stats().broken === 0, 'corruption: ...and 0% lets it heal');
 game.setLevel(0.5); step(100);
@@ -74,17 +72,17 @@ const sick = game.tiles.filter((x) => x.goal === 1).length;
 step(600);
 check(game.tiles.filter((x) => x.goal === 1).length > sick, 'corruption: with spreading on, it creeps to the neighbours by itself');
 const next = game.tiles.filter((x) => x.goal === 1);
-check(next.every((x) => x.i === 0 || next.some((y) => y !== x && Math.abs(y.c - x.c) + Math.abs(y.r - x.r) === 1)), 'corruption: ...only to touching tiles');
+check(next.every((x) => x.i === 0 || next.some((y) => y !== x && Math.abs(y.c - x.c) + Math.abs(y.r - x.r) === 1)) && game.cols === 6, 'corruption: ...only to touching tiles');
 game.spread = false; game.repairAll(); step(120);
 
 // effects
 check(EFFECTS.length >= 8 && game.fx.colours && !game.fx.flip, 'corruption: effects have their own defaults');
 game.setEffect('flip', true); game.setEffect('wobble', false); game.corruptTile(game.tiles[3]); step(90);
-check(Math.abs(Math.abs(game.tiles[3].group.rotation.z) - Math.PI) < 1e-6, 'corruption: the flip effect turns a broken tile upside down');
+check(Math.abs(Math.abs(game.tiles[3].pose.rot) - Math.PI) < 1e-6, 'corruption: the flip effect turns a broken tile upside down');
 game.setEffect('flip', false); game.setEffect('wobble', true); game.setEffect('bogus', true);
 check(!('bogus' in game.fx), 'corruption: an unknown effect is ignored');
 game.repairAll(); step(120);
-check(game.tiles.every((x) => x.group.scale.x === 1 && x.group.rotation.z === 0 && x.group.rotation.x === 0), 'corruption: repaired tiles go back to a clean pose');
+check(game.tiles.every((x) => x.pose.sx === 1 && x.pose.sy === 1 && x.pose.rot === 0 && x.pose.x === 0 && x.pose.y === 0), 'corruption: repaired tiles go back to a clean pose');
 
 // text glitching
 let n = 0; const rng = () => (n = (n * 1103515245 + 12345 + 7) % 2147483648) / 2147483648;
@@ -101,7 +99,7 @@ check(!result.ended, 'corruption: it is a sandbox: it never ends by itself');
 
 // the camera and the numbers stay sane
 game.corruptAll(); step(300);
-check(game.tiles.every((x) => Number.isFinite(x.group.position.x + x.group.position.y + x.group.scale.y)) && Number.isFinite(game.camera.position.x), 'corruption: no NaN under full corruption');
+check(game.tiles.every((x) => Number.isFinite(x.pose.x + x.pose.y + x.pose.sy + x.pose.rot)), 'corruption: no NaN under full corruption');
 
 // it keeps nothing and touches nothing of the arcade's
 check(store.size === 0, 'corruption: nothing was written to the arcade\'s saved data', [...store.keys()].join());

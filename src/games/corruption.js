@@ -1,30 +1,22 @@
-import * as THREE from 'three';
 import { Game } from '../engine/Game.js';
 import { sky, clamp, rand, randInt } from '../engine/utils.js';
-import { CATALOG } from './catalog.js';
+import { buildBackdrop } from '../ui/Backdrop.js';
+import { CATALOG, ALL_TAGS, TARGET } from './catalog.js';
+import { CHANGELOG } from '../changelog.js';
 
 /**
  * Corruption: a sandbox for wrecking a COPY of the arcade.
  *
- * The wall of tiles you see is drawn by this game from the game names alone. It is not
- * the real menu: nothing here reads or writes the arcade's saves, scores, settings or
- * wallet, and nothing is stored when you leave. Whatever you corrupt is gone when you
+ * The menu you see is built here from the game list and the real menu's own styles, so it looks
+ * the same, but it is a separate, lifeless copy: its buttons do nothing, it reads none of the arcade's
+ * saves, scores, settings or wallet, and it writes nothing. Whatever you corrupt is gone when you
  * close the game. The corruption panel (right side) is the control room.
  */
 
-const COLS = 5;
-const ROWS = 4;
-const TILE_W = 3.45;     // a real menu tile is 230 x 128 px: same shape here
-const TILE_H = 1.92;
-const GAP_X = 3.7;
-const GAP_Y = 2.12;
-const WALL_X = -1.9;     // the panel sits on the right, so the menu sits a little left
-const GRID_TOP = 3.9;    // y of the first row of tiles
 const GLITCH = ['#ff2bd6', '#39ff88', '#05060a', '#ff3030', '#00e5ff', '#ffe14a'];
-const TAGLINE = '100 of 100 built · every one rendered in 3D';
-const CHIPS = ['all', 'reflex', 'puzzle', 'sport', 'aim', 'racing'];
 const NOISE = '▓▒░█#@%&?0123456789!<>/\\';
 const ZALGO = ['̀', '́', '̂', '̈', '̖', '̛', '̴', '̷'];
+const DEFAULT_COLS = 6;
 
 /** Every effect the panel can switch on. `on` is what the copy starts with. */
 export const EFFECTS = [
@@ -51,8 +43,19 @@ export function glitchText(text, c, rng = Math.random) {
   return out;
 }
 
-const PANEL_CSS = `
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+const CSS = `
 <style>
+  #hud { z-index: 0; }   /* its own layer, so the start and pause cards (in #ui) always stay on top of this copy */
+  .hud-bar { z-index: 40; }
+  .cp-menu { pointer-events: auto; z-index: 1; padding-right: 262px; }
+  .cp-menu.cp-wide { padding-right: 0; }
+  .cp-menu button, .cp-menu input { cursor: default; }
+  .cp-menu .tile { cursor: crosshair; overflow: hidden; }
+  .cp-static { position:absolute; inset:0; pointer-events:none; mix-blend-mode:screen; border-radius:inherit; }
+  .cp-fx { position:absolute; inset:0; pointer-events:none; z-index:3; overflow:hidden; }
+  .cp-bar { position:absolute; left:0; right:0; height:12px; opacity:0; mix-blend-mode:screen; }
   .cp-box { position:absolute; right:12px; top:62px; width:236px; max-height:calc(100% - 80px); overflow:auto; pointer-events:auto;
     background:rgba(8,10,20,.93); border:1px solid #ff2bd6; border-radius:10px; padding:10px 12px; color:#e8ecff;
     font:12px/1.35 ui-monospace,Consolas,monospace; box-shadow:0 0 22px rgba(255,43,214,.35); z-index:6; }
@@ -66,15 +69,54 @@ const PANEL_CSS = `
   .cp-box button.cp-danger { background:#4a0f2a; border-color:#ff3030; }
   .cp-box button.on { background:#ff2bd6; color:#0b0e17; border-color:#ff2bd6; }
   .cp-sub { margin:9px 0 3px; color:#8f98c8; text-transform:uppercase; font-size:10px; letter-spacing:.12em; }
-  .cp-log { height:70px; overflow:hidden; background:#05060a; border-radius:6px; padding:4px 6px; color:#39ff88; font-size:11px; }
+  .cp-log { height:70px; overflow:hidden; background:#05060a; border-radius:6px; padding:4px 6px; color:#39ff88; font-size:11px; white-space:pre-line; }
   .cp-mini { position:absolute; right:12px; top:62px; pointer-events:auto; z-index:6; }
   .cp-crash { position:absolute; inset:0; background:#0a2a8a; color:#fff; pointer-events:auto; z-index:20; display:flex; flex-direction:column;
     align-items:center; justify-content:center; text-align:center; font:16px/1.5 ui-monospace,Consolas,monospace; padding:30px; cursor:pointer; }
   .cp-crash b { font-size:46px; display:block; margin-bottom:8px; }
 </style>`;
 
+/** The copy of the menu: the real menu's markup and classes, with nothing wired up. */
+function menuHtml() {
+  const taglineText = CATALOG.length > TARGET ? `${TARGET} games + ${CATALOG.length - TARGET} bonus` : `${CATALOG.length} of ${TARGET} built`;
+  const tiles = CATALOG.map((e, i) => `
+        <button class="tile" data-i="${i}" type="button" tabindex="-1" style="animation-delay:-${(i * 0.37).toFixed(2)}s">
+          <span class="num">#${String(e.n).padStart(3, '0')}</span>
+          <span class="name">${esc(e.name)}</span>
+          <span class="blurb">${esc(e.blurb)}</span>
+          <span class="foot"><span class="tag">${esc(e.tags[0])}</span></span>
+        </button>`).join('');
+  return `
+    <div class="menu cp-menu" data-cp="menu">
+      <div class="menu-head">
+        <h1><span class="red">100</span> <span class="blue">Mimi</span> <span class="red">Games</span></h1>
+        <p>${taglineText} &middot; every one rendered in 3D</p>
+        <div class="showcase">
+          <video class="trailer" controls preload="none" poster="trailer-poster.jpg"></video>
+          <div class="whats-new">
+            <h2>What's new</h2>
+            <ul>${CHANGELOG.map((c) => `<li><strong>${esc(c.title)}</strong><span>${esc(c.detail)}</span></li>`).join('')}</ul>
+          </div>
+        </div>
+        <div class="menu-tools">
+          <input type="search" readonly tabindex="-1" placeholder="Search, or say what you feel like: relaxing, racing, like Tetra Drop…" aria-label="Find a game" />
+          <button class="surprise-btn" type="button" tabindex="-1">&#127922; Surprise me</button>
+          <button class="settings-btn" type="button" tabindex="-1"><span class="gear" aria-hidden="true">&#9881;</span>Settings</button>
+          <button class="coins-btn" type="button" tabindex="-1"><span class="rc-coin" aria-hidden="true"></span><span class="coins-n">0</span></button>
+          <button class="install-btn" type="button" tabindex="-1"><span aria-hidden="true">&#11015;</span><span>Get the app</span></button>
+          <button class="switch-btn" type="button" tabindex="-1"><span aria-hidden="true">&#8644;</span><span>Switch to 51 Mimi Games</span></button>
+          <button class="bug-btn" type="button" tabindex="-1"><span aria-hidden="true">&#128030;</span><span>Report a bug</span></button>
+          <button class="account-btn" type="button" tabindex="-1"><span class="acct-icon" aria-hidden="true">&#128100;</span><span class="acct-label">Sign in</span></button>
+        </div>
+        <div class="chips">${['All', ...ALL_TAGS].map((t, k) => `<button class="chip${k === 0 ? ' on' : ''}" type="button" tabindex="-1">${esc(t)}</button>`).join('')}</div>
+      </div>
+      <div class="grid">${tiles}</div>
+    </div>
+    <div class="cp-fx" data-cp="fx">${'<div class="cp-bar"></div>'.repeat(6)}</div>`;
+}
+
 function panelHtml() {
-  return `${PANEL_CSS}
+  return `
   <div class="cp-box" data-cp="box">
     <h3>CORRUPTION PANEL</h3>
     <div class="cp-safe">Copy only. The real arcade can't be touched from here.</div>
@@ -105,19 +147,11 @@ function panelHtml() {
   <button type="button" class="cp-mini" data-act="show" hidden>Corruption panel (C)</button>`;
 }
 
-function labelTexture(canvas) {
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
+/** A silent stand-in for the arcade's sound, so the copied backdrop never plays anything. */
+const SILENT = new Proxy({}, { get: () => () => {} });
 
 export default class Corruption extends Game {
   start() {
-    sky(this.scene, '#15305c', '#0b0e17', 120, 400);   // the arcade's dark blue backdrop
-    this.camera.position.set(0, 3.2, 16.8);
-    this.camera.lookAt(0, 3.2, 0);
-    this.camHome = this.camera.position.clone();
-
     // ----- state (all in memory only) -----
     this.fx = Object.fromEntries(EFFECTS.map((e) => [e.id, e.on]));
     this.level = 0;
@@ -126,86 +160,54 @@ export default class Corruption extends Game {
     this.tool = 'corrupt';
     this.spreadClock = 0;
     this.textClock = 0;
+    this.colsClock = 0;
     this.crashed = false;
+    this.panelVisible = true;
     this.logLines = [];
+    this.cols = DEFAULT_COLS;
+    this.headShown = 'clean';
 
-    // ----- the copy of the arcade -----
-    this.wall = new THREE.Group();
-    this.wall.position.x = WALL_X;
-    this.add(this.wall);
-
-    const games = [...CATALOG].sort((a, b) => a.n - b.n).slice(0, COLS * ROWS);
-    this.tiles = [];
-    this.picks = [];
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
-        const i = r * COLS + c;
-        const g = games[i];
-        const group = new THREE.Group();
-        const home = new THREE.Vector3((c - (COLS - 1) / 2) * GAP_X, GRID_TOP - r * GAP_Y, 0);
-        group.position.copy(home);
-
-        // One flat card carries the whole picture of the tile, like the real menu's tiles.
-        const canvas = document.createElement('canvas');
-        canvas.width = 512; canvas.height = 288;
-        const tex = labelTexture(canvas);
-        const card = new THREE.Mesh(
-          new THREE.PlaneGeometry(TILE_W, TILE_H),
-          new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }),
-        );
-        group.add(card);
-
-        const tile = {
-          i, c, r, name: g?.name ?? `Game ${i + 1}`, blurb: g?.blurb ?? '', tag: g?.tags?.[0] ?? '', num: g?.n ?? i + 1,
-          group, card, canvas, tex, home,
-          cur: 0,                // how corrupted it looks right now, 0..1
-          goal: 0,               // what the player asked for (click, burst, spread)
-          thr: Math.random() * 0.85,   // where the level slider reaches this tile
-          seed: Math.random() * 100,
-          shown: null,
-          colour: GLITCH[0],
-        };
-        card.userData.tile = tile;
-        this.tiles.push(tile);
-        this.picks.push(card);
-        this.wall.add(group);
-        this.redraw(tile, 0);
-      }
+    // ----- the arcade's own backdrop: the rainbow sky and the floating props -----
+    this.backdrop = null;
+    try {
+      this.backdrop = buildBackdrop(this.ctx.size, SILENT);
+      this.backdrop.setMusic?.(false);
+      this.scene.background = this.backdrop.scene.background;
+      this.scene.fog = this.backdrop.scene.fog;
+      for (const child of [...this.backdrop.scene.children]) this.scene.add(child);
+      this.useCamera(this.backdrop.camera);
+    } catch (e) {
+      console.error(e);
+      this.backdrop = null;
+      sky(this.scene, '#15305c', '#0b0e17', 120, 400);
     }
 
-    // The title, turning around like the real one, then the tagline, search box and chips.
-    this.bannerCanvas = document.createElement('canvas');
-    this.bannerCanvas.width = 1024; this.bannerCanvas.height = 160;
-    this.bannerTex = labelTexture(this.bannerCanvas);
-    this.banner = new THREE.Mesh(new THREE.PlaneGeometry(10.24, 1.6), new THREE.MeshBasicMaterial({ map: this.bannerTex, transparent: true, side: THREE.DoubleSide }));
-    this.banner.position.set(WALL_X, 8.5, 0);
-    this.add(this.banner);
-    this.bannerShown = null;
-    this.drawBanner(0);
+    // ----- the tiles: a model per game, and (in a browser) a copy of the real tile to show it -----
+    this.panel = this.hud.panel?.(CSS + menuHtml() + panelHtml()) ?? null;
+    const els = this.panel ? [...this.panel.querySelectorAll('.cp-menu .tile')] : [];
+    this.tiles = CATALOG.map((e, i) => {
+      const el = els[i] ?? null;
+      return {
+        i, c: i % this.cols, r: Math.floor(i / this.cols), name: e.name, blurb: e.blurb, tag: e.tags[0], num: `#${String(e.n).padStart(3, '0')}`,
+        el,
+        nodes: el ? { num: el.querySelector('.num'), name: el.querySelector('.name'), blurb: el.querySelector('.blurb'), tag: el.querySelector('.tag') } : null,
+        cur: 0,                      // how corrupted it looks right now, 0..1
+        goal: 0,                     // what the player asked for (click, burst, spread)
+        thr: Math.random() * 0.85,   // where the level slider reaches this tile
+        seed: Math.random() * 100,
+        colour: GLITCH[0],
+        pose: { x: 0, y: 0, rot: 0, sx: 1, sy: 1 },
+        dirty: false,
+        staticEl: null,
+      };
+    });
+    this.menuEl = this.$('[data-cp=menu]');
+    this.bars = this.panel ? [...this.panel.querySelectorAll('.cp-bar')] : [];
+    this.collectHeadText();
 
-    this.toolsCanvas = document.createElement('canvas');
-    this.toolsCanvas.width = 1600; this.toolsCanvas.height = 200;
-    this.toolsTex = labelTexture(this.toolsCanvas);
-    this.tools = new THREE.Mesh(new THREE.PlaneGeometry(16, 2), new THREE.MeshBasicMaterial({ map: this.toolsTex, transparent: true }));
-    this.tools.position.set(WALL_X, 6.55, 0);
-    this.add(this.tools);
-    this.toolsShown = null;
-    this.drawTools(0);
-
-    // Tearing bars: thin strips that flash across the wall when "Tearing bars" is on.
-    this.bars = [];
-    for (let k = 0; k < 6; k++) {
-      const bar = new THREE.Mesh(new THREE.PlaneGeometry(24, 0.16), new THREE.MeshBasicMaterial({ color: 0xff2bd6, transparent: true, opacity: 0 }));
-      bar.position.set(WALL_X, 3, 0.5);
-      this.bars.push(bar);
-      this.add(bar);
-    }
-
-    // ----- the panel -----
-    this.panel = this.hud.panel?.(panelHtml()) ?? null;
     this.bindPanel();
     this.hud.hint('Click a tile to corrupt it (Shift-click repairs) · C hides the panel · Space corrupts a random tile');
-    this.log('copy of the arcade loaded: 20 clean tiles');
+    this.log(`copy of the arcade loaded: ${this.tiles.length} clean tiles`);
     this.refreshPanel();
   }
 
@@ -214,10 +216,14 @@ export default class Corruption extends Game {
   bindPanel() {
     const p = this.panel;
     if (!p) return;
+    // The arcade reads clicks on the whole window, so keep everything here off it.
+    this.onPanelDown = (e) => e.stopPropagation();
     this.onPanelClick = (e) => {
       const b = e.target.closest?.('[data-act]');
-      if (!b) return;
-      this.act(b.dataset.act);
+      if (b) { this.act(b.dataset.act); return; }
+      const tileEl = e.target.closest?.('.cp-menu .tile');
+      if (tileEl) { this.pokeTile(this.tiles[Number(tileEl.dataset.i)], e.shiftKey); return; }
+      if (e.target.closest?.('.cp-menu button')) e.preventDefault();   // the copy's other buttons do nothing
     };
     this.onPanelInput = (e) => {
       const t = e.target;
@@ -226,8 +232,6 @@ export default class Corruption extends Game {
       else if (t.dataset?.cp === 'spread') { this.spread = t.checked; this.log(this.spread ? 'spreading: ON' : 'spreading: off'); }
       else if (t.dataset?.cp === 'speed') this.speed = Number(t.value);
     };
-    // The arcade reads clicks on the whole window, so keep the panel's own clicks off the wall behind it.
-    this.onPanelDown = (e) => e.stopPropagation();
     p.addEventListener('pointerdown', this.onPanelDown);
     p.addEventListener('click', this.onPanelClick);
     p.addEventListener('input', this.onPanelInput);
@@ -242,7 +246,6 @@ export default class Corruption extends Game {
     this.panel.querySelectorAll('[data-act^=tool-]').forEach((b) => b.classList.toggle('on', b.dataset.act === `tool-${this.tool}`));
     const log = this.$('[data-cp=log]');
     if (log) log.textContent = this.logLines.join('\n');
-    if (log) log.style.whiteSpace = 'pre-line';
   }
 
   log(line) {
@@ -274,6 +277,7 @@ export default class Corruption extends Game {
     const mini = this.$('.cp-mini');
     if (box) box.hidden = !on;
     if (mini) mini.hidden = on;
+    this.menuEl?.classList.toggle('cp-wide', !on);
   }
 
   setEffect(id, on) {
@@ -353,22 +357,28 @@ export default class Corruption extends Game {
     this.log('rebooted: clean copy');
   }
 
-  /** The share of tiles that are clearly broken, and the average. */
+  /** The number of tiles that are clearly broken, and the average. */
   stats() {
     const broken = this.tiles.filter((t) => t.cur > 0.5).length;
     const avg = this.tiles.reduce((s, t) => s + t.cur, 0) / this.tiles.length;
     return { broken, avg };
   }
 
+  /** Tiles that touch this one in the grid (left, right, above, below). */
+  neighbours(t) {
+    return this.tiles.filter((o) => (o.r === t.r && Math.abs(o.c - t.c) === 1) || (o.c === t.c && Math.abs(o.r - t.r) === 1));
+  }
+
   // ------------------------------------------------------------------ frame
 
   update(dt) {
-    if (this.input.hit('KeyC')) this.setPanelVisible(!(this.panelVisible ?? true));
+    if (this.input.hit('KeyC')) this.setPanelVisible(!this.panelVisible);
     if (this.input.hit('Space')) this.corruptRandom(1);
     if (this.input.hit('Backspace', 'KeyR')) this.repairAll();
-    if (this.crashed && (this.input.hit('Enter', 'Escape') || this.clickedNow())) this.reboot();
+    if (this.crashed && this.input.hit('Enter', 'Escape')) this.reboot();
 
-    if (this.clickedNow() && !this.crashed) this.clickWall();
+    this.backdrop?.update(dt);
+    this.measureCols(dt);
     this.runSpread(dt);
 
     let avg = 0;
@@ -378,41 +388,46 @@ export default class Corruption extends Game {
       const rate = goal > t.cur ? 0.9 : 2.5;
       t.cur += clamp(goal - t.cur, -rate * dt, rate * dt);
       avg += t.cur;
-      this.animate(t, dt);
+      this.animate(t);
     }
     avg /= this.tiles.length;
 
     this.textClock += dt;
-    const retext = this.textClock > 0.12;
-    if (retext) {
+    if (this.textClock > 0.12) {
       this.textClock = 0;
-      for (const t of this.tiles) this.refreshText(t);
-      this.drawBanner(avg);
-      this.drawTools(avg);
+      for (const t of this.tiles) this.refreshLook(t);
+      this.corruptHead(avg);
     }
-    // The title turns around, as the real one does.
-    this.banner.rotation.y = (this.time / 6) * Math.PI * 2;
-
     this.animateBars(avg);
 
-    // The whole screen shakes a little once a lot is corrupted.
-    const shake = this.fx.wobble ? avg * 0.18 : 0;
-    this.camera.position.set(this.camHome.x + rand(-shake, shake), this.camHome.y + rand(-shake, shake), this.camHome.z);
+    // The whole page shakes a little once a lot is corrupted.
+    if (this.menuEl) {
+      const shake = this.fx.wobble ? avg * 5 : 0;
+      this.menuEl.style.translate = shake > 0.05 ? `${rand(-shake, shake).toFixed(1)}px ${rand(-shake, shake).toFixed(1)}px` : '';
+    }
 
     const s = this.stats();
     this.hud.stat('Broken', `${s.broken} / ${this.tiles.length}`);
     this.hud.stat('Corruption', `${Math.round(avg * 100)}%`, avg > 0.7);
   }
 
-  clickWall() {
-    const hit = this.pickAt(this.picks);
-    const tile = hit?.object?.userData?.tile;
-    if (!tile) return;
-    this.pokeTile(tile, this.input.key('ShiftLeft', 'ShiftRight'));
+  /** How many tiles fit in a row at this window size (the real grid reflows), so "touching" stays right. */
+  measureCols(dt) {
+    this.colsClock += dt;
+    if (this.colsClock < 1 || !this.tiles[0]?.el) return;
+    this.colsClock = 0;
+    const top = this.tiles[0].el.offsetTop;
+    let n = 0;
+    for (const t of this.tiles) { if (t.el.offsetTop !== top) break; n++; }
+    if (n > 0 && n !== this.cols) {
+      this.cols = n;
+      for (const t of this.tiles) { t.c = t.i % n; t.r = Math.floor(t.i / n); }
+    }
   }
 
   /** What clicking a tile does: the chosen tool, or the opposite while Shift is held. */
   pokeTile(tile, invert = false) {
+    if (!tile || this.crashed) return;
     const repair = (this.tool === 'repair') !== invert;
     if (repair) { this.repairTile(tile); this.log(`${tile.name} repaired`); } else { this.corruptTile(tile); this.log(`${tile.name} corrupted`); }
   }
@@ -427,165 +442,119 @@ export default class Corruption extends Game {
     const sick = this.tiles.filter((t) => t.cur > 0.8);
     if (!sick.length) return;
     const from = sick[randInt(0, sick.length - 1)];
-    const near = this.tiles.filter((t) => t.goal < 1 && Math.abs(t.c - from.c) + Math.abs(t.r - from.r) === 1);
+    const near = this.neighbours(from).filter((t) => t.goal < 1);
     if (near.length) this.corruptTile(near[randInt(0, near.length - 1)]);
   }
 
-  animate(t, dt) {
+  /** The pose of a tile (jitter, tilt, melt, flip) — kept as numbers so it can be checked, then put on the page. */
+  animate(t) {
     const c = t.cur;
-    const g = t.group;
-    // Every tile turns around all the time, each part-way through its turn (4 s a turn), like the real menu.
-    const spin = ((this.time + t.i * 0.37) / 4) * Math.PI * 2;
+    const p = t.pose;
     if (c < 0.01) {
-      g.position.copy(t.home);
-      g.rotation.set(0, spin, 0);
-      g.scale.set(1, 1, 1);
-      t.card.visible = true;
+      if (t.dirty) { p.x = 0; p.y = 0; p.rot = 0; p.sx = 1; p.sy = 1; this.applyPose(t); this.clearLook(t); t.dirty = false; }
       return;
     }
+    t.dirty = true;
     const wob = this.fx.wobble ? c : 0;
-    const jx = wob * rand(-0.09, 0.09) + wob * Math.sin(this.time * 9 + t.seed) * 0.06;
-    const jy = wob * rand(-0.06, 0.06);
     const melt = this.fx.melt ? c : 0;
-    g.position.set(t.home.x + jx, t.home.y + jy - melt * 0.55, wob * rand(0, 0.4));
-    g.rotation.z = wob * Math.sin(this.time * 4 + t.seed) * 0.28 + (this.fx.flip && c > 0.5 ? Math.PI : 0);
-    g.rotation.x = this.fx.flip && c > 0.5 ? 0.0 : wob * Math.sin(this.time * 3 + t.seed) * 0.12;
-    g.rotation.y = spin;
-    g.scale.set(1 + wob * rand(-0.06, 0.06), 1 - melt * 0.55 + wob * rand(-0.05, 0.05), 1);
-    t.card.visible = true;
+    p.x = wob * (rand(-7, 7) + Math.sin(this.time * 9 + t.seed) * 4);
+    p.y = wob * rand(-5, 5) + melt * 26;
+    p.rot = wob * Math.sin(this.time * 4 + t.seed) * 0.16 + (this.fx.flip && c > 0.5 ? Math.PI : 0);
+    p.sx = 1 + wob * rand(-0.05, 0.05);
+    p.sy = 1 - melt * 0.5 + wob * rand(-0.04, 0.04);
+    this.applyPose(t);
   }
 
-  /** Re-draws a tile's picture when its text or look changed. */
-  refreshText(t) {
+  applyPose(t) {
+    if (!t.el) return;
+    const p = t.pose;
+    // The independent transform properties stack on the tile's own turning animation instead of replacing it.
+    t.el.style.translate = p.x || p.y ? `${p.x.toFixed(1)}px ${p.y.toFixed(1)}px` : '';
+    t.el.style.rotate = p.rot ? `${p.rot.toFixed(3)}rad` : '';
+    t.el.style.scale = p.sx !== 1 || p.sy !== 1 ? `${p.sx.toFixed(3)} ${p.sy.toFixed(3)}` : '';
+  }
+
+  /** Re-draws a tile's text and colours; clean tiles are only touched once, when they heal. */
+  refreshLook(t) {
+    if (!t.el || !t.dirty) return;
     const c = t.cur;
-    // Only redraw when something changed: clean tiles are drawn once.
-    if (c < 0.01 && t.shown === 'clean') return;
-    if (this.fx.colours && Math.random() < 0.25 + c * 0.5) t.colour = GLITCH[randInt(0, GLITCH.length - 1)];
-    this.redraw(t, c);
-  }
+    const n = t.nodes;
+    const scr = (s, k = 1) => (this.fx.scramble ? glitchText(s, c * k) : s);
+    n.num.textContent = scr(t.num);
+    n.name.textContent = scr(t.name);
+    n.blurb.textContent = scr(t.blurb, 0.8);
+    n.tag.textContent = scr(t.tag);
 
-  /** Paints a tile the way the real menu does: blue card, number, name, blurb and a tag. */
-  redraw(t, c) {
-    const ctx = t.canvas.getContext('2d');
-    if (!ctx) return;
-    const W = 512; const H = 288;
-    const bad = c > 0.02;
     const blackout = this.fx.blackout && c > 0.6;
-    const glitchy = bad && this.fx.colours;
-    const scr = (str, k = 1) => (bad && this.fx.scramble ? glitchText(str, c * k) : str);
+    if (this.fx.colours && Math.random() < 0.25 + c * 0.5) t.colour = GLITCH[randInt(0, GLITCH.length - 1)];
+    const glitchy = this.fx.colours && c > 0.2;
+    t.el.style.background = blackout ? '#000' : glitchy ? `linear-gradient(160deg, ${t.colour}, #0a0a14)` : '';
+    t.el.style.borderColor = glitchy ? t.colour : '';
+    for (const k of Object.keys(n)) n[k].style.opacity = blackout && c > 0.8 ? '0' : '';
 
-    ctx.clearRect(0, 0, W, H);
-    const grad = ctx.createLinearGradient(0, 0, W * 0.55, H);
-    if (blackout) { grad.addColorStop(0, '#000000'); grad.addColorStop(1, '#000000'); }
-    else if (glitchy && c > 0.2) { grad.addColorStop(0, t.colour); grad.addColorStop(1, '#0a0a14'); }
-    else { grad.addColorStop(0, '#1a5fa8'); grad.addColorStop(1, '#0b2c52'); }
-    ctx.fillStyle = grad;
-    roundRect(ctx, 3, 3, W - 6, H - 6, 34);
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = glitchy && c > 0.2 ? t.colour : 'rgba(110,231,255,0.45)';
-    ctx.stroke();
-
-    if (!(blackout && c > 0.8)) {
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ctx.fillStyle = '#8fc4ea';
-      ctx.font = 'bold 24px ui-monospace, Menlo, Consolas, monospace';
-      ctx.fillText(scr(`#${String(t.num).padStart(3, '0')}`), 40, 62);
-      ctx.fillStyle = '#e8ecf7';
-      ctx.font = 'bold 40px system-ui, Segoe UI, Roboto, sans-serif';
-      ctx.fillText(scr(t.name), 40, 112, W - 80);
-      ctx.fillStyle = '#b3d2ee';
-      ctx.font = '24px system-ui, Segoe UI, Roboto, sans-serif';
-      wrapLines(ctx, scr(t.blurb, 0.8), W - 80, 3).forEach((l, k) => ctx.fillText(l, 40, 152 + k * 30));
-      ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-      ctx.lineWidth = 2;
-      ctx.font = '21px system-ui, Segoe UI, Roboto, sans-serif';
-      const tag = scr(t.tag);
-      const tw = ctx.measureText(tag).width + 22;
-      roundRect(ctx, 40, H - 54, tw, 32, 9);
-      ctx.stroke();
-      ctx.fillStyle = '#b3d2ee';
-      ctx.fillText(tag, 51, H - 31);
+    if (this.fx.static && c > 0.05) {
+      if (!t.staticEl) { t.staticEl = document.createElement('i'); t.staticEl.className = 'cp-static'; t.el.appendChild(t.staticEl); }
+      const a = randInt(2, 7); const b = a + randInt(3, 26);
+      t.staticEl.style.backgroundImage = `repeating-linear-gradient(${randInt(0, 180)}deg, rgba(255,255,255,.75) 0 ${a}px, rgba(0,0,0,.6) ${a}px ${b}px)`;
+      t.staticEl.style.opacity = String(Math.min(0.85, c * 0.9));
+    } else if (t.staticEl) {
+      t.staticEl.style.opacity = '0';
     }
-
-    if (this.fx?.static && c > 0.05) {
-      const n = Math.floor(c * 220);
-      for (let k = 0; k < n; k++) {
-        ctx.fillStyle = Math.random() < 0.5 ? '#ffffff' : '#000000';
-        ctx.fillRect(Math.random() * W, Math.random() * H, rand(3, 44), rand(2, 7));
-      }
-    }
-    t.tex.needsUpdate = true;
-    t.shown = bad ? null : 'clean';
   }
 
-  /** "100 Mimi Games": red, blue, red — as on the real menu. */
-  drawBanner(c) {
-    const key = c > 0.03 ? `g${Math.random()}` : 'clean';
-    if (key === 'clean' && this.bannerShown === 'clean') return;
-    this.bannerShown = key;
-    const ctx = this.bannerCanvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, 1024, 160);
-    ctx.textBaseline = 'middle';
-    ctx.font = '800 96px system-ui, Segoe UI, Roboto, sans-serif';
-    const parts = [['100', '#ff4554'], ['Mimi', '#00c3e3'], ['Games', '#ff4554']].map(([w, col]) => [c > 0.03 && this.fx.scramble ? glitchText(w, c) : w, c > 0.5 && this.fx.colours && Math.random() < 0.4 ? GLITCH[randInt(0, GLITCH.length - 1)] : col]);
-    const gap = 26;
-    const widths = parts.map(([w]) => ctx.measureText(w).width);
-    let x = 512 - (widths.reduce((a, b) => a + b, 0) + gap * 2) / 2;
-    parts.forEach(([w, col], k) => { ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.fillText(w, x, 82); x += widths[k] + gap; });
-    this.bannerTex.needsUpdate = true;
+  /** Puts a healed tile back exactly as the real one looks. */
+  clearLook(t) {
+    if (!t.el) return;
+    const n = t.nodes;
+    n.num.textContent = t.num; n.name.textContent = t.name; n.blurb.textContent = t.blurb; n.tag.textContent = t.tag;
+    t.el.style.background = ''; t.el.style.borderColor = '';
+    for (const k of Object.keys(n)) n[k].style.opacity = '';
+    if (t.staticEl) t.staticEl.style.opacity = '0';
   }
 
-  /** The tagline, the search box and the category chips under the title. */
-  drawTools(c) {
-    const key = c > 0.03 ? `g${Math.random()}` : 'clean';
-    if (key === 'clean' && this.toolsShown === 'clean') return;
-    this.toolsShown = key;
-    const ctx = this.toolsCanvas.getContext('2d');
-    if (!ctx) return;
-    const bad = c > 0.03 && this.fx.scramble;
-    const scr = (str) => (bad ? glitchText(str, c) : str);
-    ctx.clearRect(0, 0, 1600, 200);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#8e9ab8';
-    ctx.font = '28px system-ui, Segoe UI, Roboto, sans-serif';
-    ctx.fillText(scr(TAGLINE), 800, 26);
+  /** Every piece of text in the menu's header (title, tagline, what's new, buttons, chips) so it can be scrambled too. */
+  collectHeadText() {
+    this.headText = [];
+    const head = this.$('.menu-head');
+    if (!head || typeof document.createTreeWalker !== 'function') return;
+    const walker = document.createTreeWalker(head, 4);   // 4 = text nodes
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.nodeValue.trim()) this.headText.push({ node: n, orig: n.nodeValue });
+    }
+    this.searchBox = head.querySelector('input');
+    this.searchOrig = this.searchBox?.placeholder ?? '';
+    this.titleSpans = [...head.querySelectorAll('h1 span')];
+  }
 
-    // search box, then Surprise me and Settings, then the coin button
-    const pill = (x, y, w, h, label, { on = false, align = 'center' } = {}) => {
-      ctx.fillStyle = on ? 'rgba(110,231,255,0.1)' : 'rgba(255,255,255,0.05)';
-      roundRect(ctx, x, y, w, h, h / 2); ctx.fill();
-      ctx.lineWidth = 2; ctx.strokeStyle = on ? '#6ee7ff' : 'rgba(255,255,255,0.14)'; ctx.stroke();
-      ctx.fillStyle = on ? '#6ee7ff' : '#8e9ab8';
-      ctx.textAlign = align;
-      ctx.fillText(scr(label), align === 'left' ? x + 32 : x + w / 2, y + h / 2 + 2, w - 56);
-    };
-    ctx.font = '25px system-ui, Segoe UI, Roboto, sans-serif';
-    pill(150, 58, 860, 58, 'Search, or say what you feel like: relaxing, racing, like Tetra Drop…', { align: 'left' });
-    ctx.font = '600 25px system-ui, Segoe UI, Roboto, sans-serif';
-    pill(1030, 58, 190, 58, 'Surprise me');
-    pill(1240, 58, 150, 58, 'Settings');
-    pill(1410, 58, 100, 58, '0');
-    ctx.font = '600 23px system-ui, Segoe UI, Roboto, sans-serif';
-    let x = 800 - (CHIPS.length * 150) / 2;
-    CHIPS.forEach((label, k) => { pill(x + k * 150 + 6, 140, 138, 44, label, { on: k === 0 }); });
-    this.toolsTex.needsUpdate = true;
+  corruptHead(avg) {
+    if (!this.headText?.length) return;
+    if (avg < 0.03) {
+      if (this.headShown === 'clean') return;
+      this.headShown = 'clean';
+      for (const h of this.headText) h.node.nodeValue = h.orig;
+      if (this.searchBox) this.searchBox.placeholder = this.searchOrig;
+      for (const s of this.titleSpans) s.style.color = '';
+      return;
+    }
+    this.headShown = 'bad';
+    if (this.fx.scramble) {
+      for (const h of this.headText) h.node.nodeValue = glitchText(h.orig, avg * 0.8);
+      if (this.searchBox) this.searchBox.placeholder = glitchText(this.searchOrig, avg * 0.8);
+    }
+    if (this.fx.colours && avg > 0.3) for (const s of this.titleSpans) s.style.color = Math.random() < avg * 0.5 ? GLITCH[randInt(0, GLITCH.length - 1)] : '';
   }
 
   animateBars(avg) {
     for (const bar of this.bars) {
       const on = this.fx.bars && avg > 0.03;
-      if (!on) { bar.material.opacity = 0; continue; }
+      if (!on) { bar.style.opacity = '0'; continue; }
       if (Math.random() < 0.08 + avg * 0.4) {
-        bar.position.y = rand(-2.5, 10);
-        bar.scale.y = rand(0.4, 3 + avg * 4);
-        bar.material.color.set(GLITCH[randInt(0, GLITCH.length - 1)]);
-        bar.material.opacity = rand(0.25, 0.7);
+        bar.style.top = `${rand(8, 92).toFixed(1)}%`;
+        bar.style.height = `${rand(4, 24 + avg * 60).toFixed(0)}px`;
+        bar.style.background = GLITCH[randInt(0, GLITCH.length - 1)];
+        bar.style.opacity = rand(0.25, 0.65).toFixed(2);
       } else {
-        bar.material.opacity *= 0.8;
+        bar.style.opacity = String(Number(bar.style.opacity || 0) * 0.8);
       }
     }
   }
@@ -595,32 +564,6 @@ export default class Corruption extends Game {
     this.panel?.removeEventListener('click', this.onPanelClick);
     this.panel?.removeEventListener('input', this.onPanelInput);
     this.crashEl?.remove();
-    for (const t of this.tiles ?? []) { t.tex.dispose(); t.card.material.dispose(); t.card.geometry.dispose(); }
-    this.bannerTex?.dispose();
-    this.toolsTex?.dispose();
+    try { this.backdrop?.dispose?.(); } catch (e) { console.error(e); }
   }
-}
-
-/** Splits text into at most `max` lines that fit `maxW`, ending the last one with an ellipsis if it was cut. */
-function wrapLines(ctx, text, maxW, max) {
-  const words = text.split(' ');
-  const lines = [];
-  let line = '';
-  for (const w of words) {
-    const test = line ? `${line} ${w}` : w;
-    if (line && ctx.measureText(test).width > maxW) { lines.push(line); line = w; } else line = test;
-  }
-  if (line) lines.push(line);
-  if (lines.length > max) { lines.length = max; lines[max - 1] = `${lines[max - 1].replace(/\s+\S*$/, '')}…`; }
-  return lines;
-}
-
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
 }

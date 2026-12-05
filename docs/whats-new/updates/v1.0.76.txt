@@ -1,0 +1,7 @@
+v1.0.76  -  5 Dec 2026
+Corruption now looks exactly like the real menu
+-----------------------------------------------
+The copy of the arcade menu in Corruption is now built from the real menu's own styles and layout instead of an imitation: the rainbow sky with the floating props, the red and blue turning 100 Mimi Games title, the trailer and What's new box, the search box and buttons, the category chips, and a turning tile for every game (all 101, with their real numbers, names, blurbs and tags).
+Everything on the copy can be corrupted: the tiles melt, tilt, scramble their names, flicker colours, get TV static and go black, and the title, buttons and chips scramble as the corruption level rises.
+Fixed: the corruption copy could sit on top of the Play button, so the start screen now always stays in front of it.
+It is still only a copy: its buttons do nothing, and it never reads or changes the real arcade, your scores, your settings or your Rocoins.
