@@ -30,6 +30,8 @@ const dns = require("dns");
 const net = require("net");
 const os = require("os");
 const { WebSocketServer } = require("ws");
+const { createCorruptRelay } = require("./corruptRelay");   // remote control for the Corruption bonus game
+const corruptRelay = createCorruptRelay();
 // This Node version's built-in `globalThis.crypto` is (oddly) the classic
 // Node `crypto` module itself, not a WebCrypto-compliant object — it has no
 // getRandomValues(), which @simplewebauthn/server requires. Point it at the
@@ -3211,12 +3213,13 @@ function serveBuilt(req, res, urlPath) {
     if (path.basename(filePath) === "index.html") {
       fs.readFile(filePath, "utf8", (e2, html) => {
         if (e2) { res.writeHead(500); res.end("Error"); return; }
-        res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache" });
+        res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*" });
         res.end(html.replace("</head>", `<script>window.MIMI_LOCAL_HOST=true;${/^\d{2,5}$/.test(process.env.MIMI_PVP_PORT || "") ? `window.MIMI_PVP_PORT=${Number(process.env.MIMI_PVP_PORT)};${/^\d{2,5}$/.test(process.env.MIMI_PVP_TLS_PORT || "") ? `window.MIMI_PVP_TLS_PORT=${Number(process.env.MIMI_PVP_TLS_PORT)};` : ""}` : ""}</script></head>`));
       });
       return;
     }
-    res.writeHead(200, { "Content-Type": type, "Content-Length": stat.size, "Cache-Control": "no-cache" });
+    // Open to any page: these are the public game files, and Corruption's sealed copy of the arcade (a frame with no origin of its own) has to be allowed to load them.
+    res.writeHead(200, { "Content-Type": type, "Content-Length": stat.size, "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*" });
     fs.createReadStream(filePath).pipe(res);
   });
 }
@@ -3237,6 +3240,13 @@ function requestHandler(req, res) {
       "Access-Control-Max-Age": "86400",
     });
     res.end();
+    return;
+  }
+  const corruptMatch = urlPath.match(/^\/api\/corrupt\/([a-z-]+)$/);
+  if (corruptMatch) {
+    corruptRelay.handle(req, res, corruptMatch[1], registryKey(req)).catch(() => {
+      sendJson(res, 500, { ok: false, msg: "Server error." });
+    });
     return;
   }
   const hostMatch = urlPath.match(/^\/api\/host\/([a-z]+)$/);

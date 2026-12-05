@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Corruption remote</title>
+<style>
+  :root { --bg:#0b0e17; --panel:#10152a; --line:#4a3d7a; --text:#e8ecff; --muted:#8f98c8; --pink:#ff2bd6; --good:#39ff88; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 ui-monospace, Consolas, Menlo, monospace; padding:14px; max-width:760px; margin-inline:auto; }
+  h1 { font-size:16px; letter-spacing:.14em; color:var(--pink); margin:0 0 4px; }
+  .safe { color:var(--good); font-size:12px; margin-bottom:12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px; }
+  .sub { margin:0 0 6px; color:var(--muted); text-transform:uppercase; font-size:11px; letter-spacing:.12em; }
+  button, select, input[type=text] { background:#1b1f38; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px 12px; font:inherit; }
+  button { cursor:pointer; } button:active { border-color:var(--pink); }
+  button.on { background:var(--pink); color:#0b0e17; border-color:var(--pink); }
+  button.danger { background:#4a0f2a; border-color:#ff3030; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin:6px 0; }
+  label { display:flex; align-items:center; gap:8px; padding:5px 0; }
+  input[type=range] { width:100%; accent-color:var(--pink); }
+  textarea { width:100%; height:140px; background:#05060a; color:#9fffd0; border:1px solid var(--line); border-radius:8px; padding:8px; font:13px/1.4 ui-monospace, Consolas, monospace; }
+  select { width:100%; margin-bottom:8px; }
+  #out { height:200px; overflow:auto; background:#05060a; border-radius:8px; padding:8px; color:var(--good); font-size:12px; white-space:pre-wrap; word-break:break-word; }
+  #out .e { color:var(--bad); } #out .s { color:var(--muted); }
+  .stat { display:flex; gap:18px; flex-wrap:wrap; font-size:15px; } .stat b { color:#ffe14a; }
+  #join input { width:12ch; font-size:20px; letter-spacing:.25em; text-transform:uppercase; text-align:center; }
+  #status { font-size:12px; color:var(--muted); }
+  #status.ok { color:var(--good); } #status.bad { color:var(--bad); }
+</style>
+</head>
+<body>
+  <h1>CORRUPTION REMOTE</h1>
+  <div class="safe">Controls the sealed copy of the arcade inside the Corruption game. It can't reach the real arcade.</div>
+
+  <div class="card" id="join">
+    <div class="sub">Code shown in the game</div>
+    <div class="row"><input id="code" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="ABC123" /><button id="go" class="on">Connect</button></div>
+    <div id="status"></div>
+  </div>
+
+  <div id="main" hidden>
+    <div class="card">
+      <div class="stat"><span>Broken <b id="broken">0</b></span><span>Corruption <b id="avg">0%</b></span><span id="conn" style="color:var(--good)">connected</span></div>
+      <div class="sub" style="margin-top:10px">Corruption level <span id="levelText">0%</span></div>
+      <input id="level" type="range" min="0" max="100" value="0" />
+      <div class="sub" style="margin-top:8px">Clicking a tile in the copy</div>
+      <div class="row">
+        <button data-cmd="tool-corrupt" class="on">Corrupts</button><button data-cmd="tool-repair">Repairs</button><button data-cmd="tool-play">Plays</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="sub">Actions</div>
+      <div class="row">
+        <button data-cmd="random">Corrupt one</button><button data-cmd="burst">Burst</button>
+        <button data-cmd="all" class="danger">Corrupt all</button><button data-cmd="repair">Repair all</button>
+        <button data-cmd="crash" class="danger">Crash it</button><button id="reload">Reboot the copy</button>
+      </div>
+      <div class="sub" style="margin-top:10px">Effects</div>
+      <div id="fx"></div>
+      <label><input type="checkbox" id="spread" /> Corruption spreads on its own</label>
+      <input id="speed" type="range" min="1" max="10" value="4" />
+    </div>
+
+    <div class="card">
+      <div class="sub">Code (runs inside the copy, live)</div>
+      <select id="snippet"><option value="">Pick an example…</option></select>
+      <textarea id="codebox" spellcheck="false" placeholder="engine.corruptRandom(5)&#10;document.title = 'oops'&#10;menu.render = () => { throw 1 }"></textarea>
+      <div class="row"><button id="run" class="on">Run (Ctrl+Enter)</button><button id="clear">Clear</button></div>
+      <div class="sub">Output</div>
+      <div id="out"></div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  var SNIPPETS = [
+    ['Corrupt a random tile', 'engine.corruptRandom(1)'],
+    ['Corrupt 20 tiles', 'engine.corruptRandom(20)'],
+    ['Set the corruption level to 60%', 'engine.setLevel(0.6)'],
+    ['Turn the whole menu upside down', "document.querySelector('.menu').style.transform = 'rotate(180deg)'"],
+    ['Rename every game', "document.querySelectorAll('.tile .name').forEach((n, i) => { n.textContent = 'ERROR_' + (i * 7919 % 1000); })"],
+    ['Rewrite the title forever', "setInterval(() => { document.querySelector('h1').textContent = Math.random().toString(36).slice(2, 12).toUpperCase(); }, 150)"],
+    ['Break the menu code (its render)', "menu.render = function () { throw new Error('the menu was corrupted'); }; menu.render"],
+    ['Make the sky flash', "arcade.idleScene?.setBlack?.(true); setInterval(() => { document.body.style.filter = 'invert(' + (Math.random() < 0.5 ? 1 : 0) + ')'; }, 120)"],
+    ['Delete every other tile', "[...document.querySelectorAll('.tile')].filter((_, i) => i % 2).forEach((t) => t.remove())"],
+    ['Count the tiles', "document.querySelectorAll('.tile').length"]
+  ];
+  var EFFECTS = [['colours', 'Colour glitch'], ['scramble', 'Scramble names'], ['wobble', 'Wobble and tilt'], ['melt', 'Melt'], ['static', 'TV static'], ['flip', 'Flip upside down'], ['blackout', 'Blackout'], ['bars', 'Tearing bars']];
+  var $ = function (id) { return document.getElementById(id); };
+  var BASE = location.origin + '/api/corrupt';
+  var code = '', since = 0, alive = false, evalN = 0, localAt = 0;
+
+  function api(action, body) {
+    return fetch(BASE + '/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ code: code }, body)) }).then(function (r) { return r.json().then(function (j) { j.status = r.status; return j; }); });
+  }
+  function down(msg) { return api('down', { msg: msg }).then(function (j) { if (!j.ok) say(j.msg || 'not sent', 'e'); return j; }).catch(function () { say('not sent: no connection', 'e'); }); }
+  function say(text, cls) {
+    var out = $('out'), line = document.createElement('div');
+    if (cls) line.className = cls;
+    line.textContent = text; out.appendChild(line);
+    while (out.childNodes.length > 200) out.removeChild(out.firstChild);
+    out.scrollTop = out.scrollHeight;
+  }
+
+  // ----- build the controls
+  var fxBox = $('fx');
+  EFFECTS.forEach(function (e) {
+    var l = document.createElement('label');
+    l.innerHTML = '<input type="checkbox" data-fx="' + e[0] + '"> ' + e[1];
+    fxBox.appendChild(l);
+  });
+  SNIPPETS.forEach(function (s, i) { var o = document.createElement('option'); o.value = i; o.textContent = s[0]; $('snippet').appendChild(o); });
+  $('snippet').onchange = function () { var s = SNIPPETS[this.value]; if (s) $('codebox').value = s[1]; };
+
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-cmd]');
+    if (b) { localAt = Date.now(); down({ t: 'cmd', name: b.dataset.cmd }); }
+  });
+  $('reload').onclick = function () { down({ t: 'reload' }); say('rebooting the copy…', 's'); };
+  $('level').oninput = function () { localAt = Date.now(); $('levelText').textContent = this.value + '%'; down({ t: 'cmd', name: 'level', arg: this.value / 100 }); };
+  $('speed').oninput = function () { localAt = Date.now(); down({ t: 'cmd', name: 'speed', arg: Number(this.value) }); };
+  $('spread').onchange = function () { localAt = Date.now(); down({ t: 'cmd', name: 'spread', arg: this.checked }); };
+  fxBox.onchange = function (e) { var id = e.target.dataset.fx; if (id) { localAt = Date.now(); down({ t: 'cmd', name: 'effect', arg: { id: id, on: e.target.checked } }); } };
+  function run() {
+    var text = $('codebox').value;
+    if (!text.trim()) return;
+    var id = 'r' + (++evalN) + '_' + Math.random().toString(36).slice(2, 6);
+    say('→ ' + (text.length > 90 ? text.slice(0, 90) + '…' : text), 's');
+    down({ t: 'eval', id: id, code: text });
+  }
+  $('run').onclick = run;
+  $('clear').onclick = function () { $('out').textContent = ''; };
+  $('codebox').onkeydown = function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } };
+
+  // ----- what the copy reports
+  function fromGame(m) {
+    if (m.t === 'state') {
+      $('broken').textContent = m.broken + ' / ' + m.total;
+      $('avg').textContent = Math.round(m.avg * 100) + '%';
+      if (Date.now() - localAt > 900) {
+        $('level').value = Math.round(m.level * 100); $('levelText').textContent = Math.round(m.level * 100) + '%';
+        $('spread').checked = !!m.spread; $('speed').value = m.speed;
+        document.querySelectorAll('[data-cmd^="tool-"]').forEach(function (b) { b.classList.toggle('on', b.dataset.cmd === 'tool-' + m.tool); });
+        Object.keys(m.fx || {}).forEach(function (id) { var c = document.querySelector('[data-fx="' + id + '"]'); if (c) c.checked = m.fx[id]; });
+      }
+    } else if (m.t === 'result') say(m.ok ? '← ' + m.value : '✗ ' + m.error, m.ok ? '' : 'e');
+    else if (m.t === 'console') say('[' + m.level + '] ' + m.text, m.level === 'error' ? 'e' : 's');
+    else if (m.t === 'log') say(m.line, 's');
+    else if (m.t === 'hello') say('the copy booted', 's');
+  }
+
+  function watch() {
+    if (!alive) return;
+    api('watch', { since: since }).then(function (j) {
+      if (j.status === 404) { alive = false; $('conn').textContent = 'the game closed'; $('conn').style.color = '#ff6b6b'; say('the game closed this remote control', 'e'); return; }
+      since = j.last || since;
+      (j.msgs || []).forEach(function (x) { fromGame(x.msg); });
+      $('conn').textContent = j.hostAlive ? 'connected' : 'game not responding'; $('conn').style.color = j.hostAlive ? '#39ff88' : '#ffe14a';
+      watch();
+    }).catch(function () { $('conn').textContent = 'reconnecting…'; $('conn').style.color = '#ffe14a'; setTimeout(watch, 1500); });
+  }
+
+  function connect(c) {
+    code = String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length < 6) { $('status').textContent = 'The code has 6 letters and numbers.'; $('status').className = 'bad'; return; }
+    $('status').textContent = 'Connecting…'; $('status').className = '';
+    api('watch', { since: 0, wait: 0 }).then(function (j) {
+      if (!j.ok) { $('status').textContent = j.msg || 'No game with that code.'; $('status').className = 'bad'; return; }
+      alive = true; since = j.last || 0;
+      $('join').hidden = true; $('main').hidden = false;
+      (j.msgs || []).forEach(function (x) { fromGame(x.msg); });
+      history.replaceState(null, '', '?code=' + code);
+      watch();
+    }).catch(function () { $('status').textContent = 'Could not reach the game\'s computer.'; $('status').className = 'bad'; });
+  }
+  $('go').onclick = function () { connect($('code').value); };
+  $('code').onkeydown = function (e) { if (e.key === 'Enter') connect(this.value); };
+  var q = new URLSearchParams(location.search).get('code');
+  if (q) { $('code').value = q; connect(q); }
+})();
+</script>
+</body>
+</html>

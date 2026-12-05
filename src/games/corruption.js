@@ -1,131 +1,76 @@
 import { Game } from '../engine/Game.js';
-import { sky, clamp, rand, randInt } from '../engine/utils.js';
-import { buildBackdrop } from '../ui/Backdrop.js';
-import { CATALOG, ALL_TAGS, TARGET } from './catalog.js';
-import { CHANGELOG } from '../changelog.js';
+import { EFFECTS } from '../engine/CorruptionEngine.js';
+import { hubUrl } from '../engine/Account.js';
+import { desktopHost } from '../engine/Host.js';
 
 /**
- * Corruption: a sandbox for wrecking a COPY of the arcade.
+ * Corruption: a sandbox for wrecking a running COPY of the arcade.
  *
- * The menu you see is built here from the game list and the real menu's own styles, so it looks
- * the same, but it is a separate, lifeless copy: its buttons do nothing, it reads none of the arcade's
- * saves, scores, settings or wallet, and it writes nothing. Whatever you corrupt is gone when you
- * close the game. The corruption panel (right side) is the control room.
+ * The big window is a second copy of this very arcade (a frame of this page, opened with ?corruptcopy=1). It is sealed: it gets its
+ * own empty in-memory storage and no same-origin access, so nothing it does can touch the real arcade's saves, scores, settings,
+ * account or wallet, and everything is gone when you close the game. You wreck it from the panel on the right, or by typing real
+ * code that runs inside the copy while it is running. A second device can do the same through the remote control (the relay is
+ * hub-server/corruptRelay.js, the screen is public/corruption-remote.html).
+ *
+ * This file only holds the controls. The breaking itself is src/engine/CorruptionEngine.js, run inside the copy by
+ * src/engine/CorruptionAgent.js, which takes orders from this page and nobody else.
  */
 
-const GLITCH = ['#ff2bd6', '#39ff88', '#05060a', '#ff3030', '#00e5ff', '#ffe14a'];
-const NOISE = '▓▒░█#@%&?0123456789!<>/\\';
-const ZALGO = ['̀', '́', '̂', '̈', '̖', '̛', '̴', '̷'];
-const DEFAULT_COLS = 6;
-
-/** Every effect the panel can switch on. `on` is what the copy starts with. */
-export const EFFECTS = [
-  { id: 'colours', label: 'Colour glitch', on: true },
-  { id: 'scramble', label: 'Scramble names', on: true },
-  { id: 'wobble', label: 'Wobble and tilt', on: true },
-  { id: 'melt', label: 'Melt', on: true },
-  { id: 'static', label: 'TV static', on: false },
-  { id: 'flip', label: 'Flip upside down', on: false },
-  { id: 'blackout', label: 'Blackout', on: false },
-  { id: 'bars', label: 'Tearing bars', on: false },
+/** Code the console starts with: every panel button is really one of these. */
+export const SNIPPETS = [
+  { name: 'Corrupt a random tile', code: 'engine.corruptRandom(1)' },
+  { name: 'Corrupt 20 tiles', code: 'engine.corruptRandom(20)' },
+  { name: 'Set the corruption level to 60%', code: 'engine.setLevel(0.6)' },
+  { name: 'Turn the whole menu upside down', code: "document.querySelector('.menu').style.transform = 'rotate(180deg)'" },
+  { name: 'Rename every game', code: "document.querySelectorAll('.tile .name').forEach((n, i) => { n.textContent = 'ERROR_' + (i * 7919 % 1000); })" },
+  { name: 'Rewrite the title forever', code: "setInterval(() => { document.querySelector('h1').textContent = Math.random().toString(36).slice(2, 12).toUpperCase(); }, 150)" },
+  { name: 'Break the menu code (its render)', code: "menu.render = function () { throw new Error('the menu was corrupted'); }; menu.render" },
+  { name: 'Make the sky flash', code: "arcade.idleScene?.setBlack?.(true); setInterval(() => { document.body.style.filter = 'invert(' + (Math.random() < 0.5 ? 1 : 0) + ')'; }, 120)" },
+  { name: 'Delete every other tile', code: "[...document.querySelectorAll('.tile')].filter((_, i) => i % 2).forEach((t) => t.remove())" },
+  { name: 'Count the tiles', code: "document.querySelectorAll('.tile').length" },
 ];
-
-export function glitchText(text, c, rng = Math.random) {
-  if (c <= 0.02) return text;
-  let out = '';
-  for (const ch of text) {
-    if (ch === ' ') { out += ch; continue; }
-    const r = rng();
-    if (r < c * 0.55) out += NOISE[Math.floor(rng() * NOISE.length)];
-    else if (c > 0.6 && r < c * 0.8) out += ch + ZALGO[Math.floor(rng() * ZALGO.length)] + ZALGO[Math.floor(rng() * ZALGO.length)];
-    else out += ch;
-  }
-  return out;
-}
-
-const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const CSS = `
 <style>
-  #hud { z-index: 0; }   /* its own layer, so the start and pause cards (in #ui) always stay on top of this copy */
+  #hud { z-index: 0; }   /* its own layer, so the start and pause cards (in #ui) always stay on top of this */
   .hud-bar { z-index: 40; }
-  .cp-menu { pointer-events: auto; z-index: 1; padding-right: 262px; }
-  .cp-menu.cp-wide { padding-right: 0; }
-  .cp-menu button, .cp-menu input { cursor: default; }
-  .cp-menu .tile { cursor: crosshair; overflow: hidden; }
-  .cp-static { position:absolute; inset:0; pointer-events:none; mix-blend-mode:screen; border-radius:inherit; }
-  .cp-fx { position:absolute; inset:0; pointer-events:none; z-index:3; overflow:hidden; }
-  .cp-bar { position:absolute; left:0; right:0; height:12px; opacity:0; mix-blend-mode:screen; }
+  .cp-frame { position:absolute; left:0; top:0; bottom:0; right:262px; width:calc(100% - 262px); height:100%; border:0; background:#0b0e17; pointer-events:auto; z-index:1; }
+  .cp-frame.cp-wide { right:0; width:100%; }
+  .cp-nocopy { position:absolute; left:0; top:60px; bottom:0; right:262px; display:grid; place-items:center; padding:30px; text-align:center; color:#e8ecff; font:15px/1.5 system-ui,sans-serif; z-index:1; pointer-events:auto; }
   .cp-box { position:absolute; right:12px; top:62px; width:236px; max-height:calc(100% - 80px); overflow:auto; pointer-events:auto;
-    background:rgba(8,10,20,.93); border:1px solid #ff2bd6; border-radius:10px; padding:10px 12px; color:#e8ecff;
+    background:rgba(8,10,20,.95); border:1px solid #ff2bd6; border-radius:10px; padding:10px 12px; color:#e8ecff;
     font:12px/1.35 ui-monospace,Consolas,monospace; box-shadow:0 0 22px rgba(255,43,214,.35); z-index:6; }
   .cp-box h3 { margin:0 0 2px; font-size:13px; letter-spacing:.14em; color:#ff2bd6; }
   .cp-safe { color:#39ff88; font-size:11px; margin-bottom:8px; }
   .cp-box label { display:flex; align-items:center; gap:7px; margin:3px 0; cursor:pointer; }
   .cp-box input[type=range] { width:100%; accent-color:#ff2bd6; }
   .cp-row { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
-  .cp-box button { background:#1b1f38; color:#e8ecff; border:1px solid #4a3d7a; border-radius:6px; padding:5px 8px; font:inherit; cursor:pointer; }
+  .cp-box button, .cp-box select { background:#1b1f38; color:#e8ecff; border:1px solid #4a3d7a; border-radius:6px; padding:5px 8px; font:inherit; cursor:pointer; }
+  .cp-box select { width:100%; }
   .cp-box button:hover { border-color:#ff2bd6; }
   .cp-box button.cp-danger { background:#4a0f2a; border-color:#ff3030; }
   .cp-box button.on { background:#ff2bd6; color:#0b0e17; border-color:#ff2bd6; }
   .cp-sub { margin:9px 0 3px; color:#8f98c8; text-transform:uppercase; font-size:10px; letter-spacing:.12em; }
-  .cp-log { height:70px; overflow:hidden; background:#05060a; border-radius:6px; padding:4px 6px; color:#39ff88; font-size:11px; white-space:pre-line; }
+  .cp-code { width:100%; box-sizing:border-box; height:92px; resize:vertical; background:#05060a; color:#9fffd0; border:1px solid #4a3d7a; border-radius:6px; padding:5px 6px; font:11px/1.35 ui-monospace,Consolas,monospace; }
+  .cp-out { height:84px; overflow:auto; background:#05060a; border-radius:6px; padding:4px 6px; color:#39ff88; font-size:11px; white-space:pre-wrap; word-break:break-word; }
+  .cp-out .e { color:#ff6b6b; }
+  .cp-out .s { color:#8f98c8; }
+  .cp-code-big { color:#ffe14a; letter-spacing:.2em; font-size:18px; font-weight:700; }
+  .cp-url { word-break:break-all; color:#6ee7ff; font-size:11px; margin:2px 0; }
   .cp-mini { position:absolute; right:12px; top:62px; pointer-events:auto; z-index:6; }
-  .cp-crash { position:absolute; inset:0; background:#0a2a8a; color:#fff; pointer-events:auto; z-index:20; display:flex; flex-direction:column;
-    align-items:center; justify-content:center; text-align:center; font:16px/1.5 ui-monospace,Consolas,monospace; padding:30px; cursor:pointer; }
-  .cp-crash b { font-size:46px; display:block; margin-bottom:8px; }
 </style>`;
 
-/** The copy of the menu: the real menu's markup and classes, with nothing wired up. */
-function menuHtml() {
-  const taglineText = CATALOG.length > TARGET ? `${TARGET} games + ${CATALOG.length - TARGET} bonus` : `${CATALOG.length} of ${TARGET} built`;
-  const tiles = CATALOG.map((e, i) => `
-        <button class="tile" data-i="${i}" type="button" tabindex="-1" style="animation-delay:-${(i * 0.37).toFixed(2)}s">
-          <span class="num">#${String(e.n).padStart(3, '0')}</span>
-          <span class="name">${esc(e.name)}</span>
-          <span class="blurb">${esc(e.blurb)}</span>
-          <span class="foot"><span class="tag">${esc(e.tags[0])}</span></span>
-        </button>`).join('');
-  return `
-    <div class="menu cp-menu" data-cp="menu">
-      <div class="menu-head">
-        <h1><span class="red">100</span> <span class="blue">Mimi</span> <span class="red">Games</span></h1>
-        <p>${taglineText} &middot; every one rendered in 3D</p>
-        <div class="showcase">
-          <video class="trailer" controls preload="none" poster="trailer-poster.jpg"></video>
-          <div class="whats-new">
-            <h2>What's new</h2>
-            <ul>${CHANGELOG.map((c) => `<li><strong>${esc(c.title)}</strong><span>${esc(c.detail)}</span></li>`).join('')}</ul>
-          </div>
-        </div>
-        <div class="menu-tools">
-          <input type="search" readonly tabindex="-1" placeholder="Search, or say what you feel like: relaxing, racing, like Tetra Drop…" aria-label="Find a game" />
-          <button class="surprise-btn" type="button" tabindex="-1">&#127922; Surprise me</button>
-          <button class="settings-btn" type="button" tabindex="-1"><span class="gear" aria-hidden="true">&#9881;</span>Settings</button>
-          <button class="coins-btn" type="button" tabindex="-1"><span class="rc-coin" aria-hidden="true"></span><span class="coins-n">0</span></button>
-          <button class="install-btn" type="button" tabindex="-1"><span aria-hidden="true">&#11015;</span><span>Get the app</span></button>
-          <button class="switch-btn" type="button" tabindex="-1"><span aria-hidden="true">&#8644;</span><span>Switch to 51 Mimi Games</span></button>
-          <button class="bug-btn" type="button" tabindex="-1"><span aria-hidden="true">&#128030;</span><span>Report a bug</span></button>
-          <button class="account-btn" type="button" tabindex="-1"><span class="acct-icon" aria-hidden="true">&#128100;</span><span class="acct-label">Sign in</span></button>
-        </div>
-        <div class="chips">${['All', ...ALL_TAGS].map((t, k) => `<button class="chip${k === 0 ? ' on' : ''}" type="button" tabindex="-1">${esc(t)}</button>`).join('')}</div>
-      </div>
-      <div class="grid">${tiles}</div>
-    </div>
-    <div class="cp-fx" data-cp="fx">${'<div class="cp-bar"></div>'.repeat(6)}</div>`;
-}
-
-function panelHtml() {
-  return `
+const panelHtml = () => `
   <div class="cp-box" data-cp="box">
     <h3>CORRUPTION PANEL</h3>
-    <div class="cp-safe">Copy only. The real arcade can't be touched from here.</div>
+    <div class="cp-safe">A sealed copy. The real arcade can't be touched from here.</div>
     <div class="cp-sub">Corruption level <span data-cp="levelText">0%</span></div>
     <input type="range" min="0" max="100" value="0" data-cp="level">
-    <div class="cp-sub">Click does</div>
+    <div class="cp-sub">Clicking a tile in the copy</div>
     <div class="cp-row">
-      <button type="button" data-act="tool-corrupt" class="on">Corrupt</button>
-      <button type="button" data-act="tool-repair">Repair</button>
+      <button type="button" data-act="tool-corrupt" class="on">Corrupts</button>
+      <button type="button" data-act="tool-repair">Repairs</button>
+      <button type="button" data-act="tool-play">Plays</button>
     </div>
     <div class="cp-sub">Effects</div>
     ${EFFECTS.map((e) => `<label><input type="checkbox" data-fx="${e.id}"${e.on ? ' checked' : ''}> ${e.label}</label>`).join('')}
@@ -139,136 +84,238 @@ function panelHtml() {
       <button type="button" data-act="all" class="cp-danger">Corrupt all</button>
       <button type="button" data-act="repair">Repair all</button>
       <button type="button" data-act="crash" class="cp-danger">Crash it</button>
+      <button type="button" data-act="reload">Reboot the copy</button>
     </div>
-    <div class="cp-sub">Log</div>
-    <div class="cp-log" data-cp="log"></div>
+    <div class="cp-sub">Code (runs inside the copy, live)</div>
+    <select data-cp="snippet"><option value="">Pick an example…</option>${SNIPPETS.map((s, i) => `<option value="${i}">${s.name}</option>`).join('')}</select>
+    <textarea class="cp-code" data-cp="code" spellcheck="false" placeholder="engine.corruptRandom(5)&#10;document.title = 'oops'&#10;menu.render = () => { throw 1 }"></textarea>
+    <div class="cp-row"><button type="button" data-act="run" class="on">Run (Ctrl+Enter)</button><button type="button" data-act="clear-out">Clear</button></div>
+    <div class="cp-out" data-cp="out"></div>
+    <div class="cp-sub">Remote control</div>
+    <div data-cp="remote"><button type="button" data-act="remote-on">Control from another device</button></div>
     <div class="cp-row"><button type="button" data-act="hide">Hide panel (C)</button></div>
   </div>
   <button type="button" class="cp-mini" data-act="show" hidden>Corruption panel (C)</button>`;
+
+/** The address of the sealed copy (this same page, framed). Null when this page cannot be framed (the desktop app's own window). */
+export function copyUrl(loc = (typeof location !== 'undefined' ? location : null), hostPort = null) {
+  if (!loc) return null;
+  if (loc.protocol === 'file:') return hostPort ? `http://localhost:${hostPort}/?corruptcopy=1` : null;
+  return `${loc.origin}${loc.pathname}?corruptcopy=1`;
 }
 
-/** A silent stand-in for the arcade's sound, so the copied backdrop never plays anything. */
-const SILENT = new Proxy({}, { get: () => () => {} });
+const timeout = (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 
 export default class Corruption extends Game {
   start() {
-    // ----- state (all in memory only) -----
     this.fx = Object.fromEntries(EFFECTS.map((e) => [e.id, e.on]));
     this.level = 0;
+    this.tool = 'corrupt';
     this.spread = false;
     this.speed = 4;
-    this.tool = 'corrupt';
-    this.spreadClock = 0;
-    this.textClock = 0;
-    this.colsClock = 0;
-    this.crashed = false;
+    this.state = { broken: 0, total: 0, avg: 0 };
+    this.remote = null;
+    this.outLines = [];
+    this.pending = new Map();      // eval id -> where the answer goes
+    this.upQueue = [];             // what is waiting to be sent to a remote screen
+    this.evalCount = 0;
     this.panelVisible = true;
-    this.logLines = [];
-    this.cols = DEFAULT_COLS;
-    this.headShown = 'clean';
 
-    // ----- the arcade's own backdrop: the rainbow sky and the floating props -----
-    this.backdrop = null;
-    try {
-      this.backdrop = buildBackdrop(this.ctx.size, SILENT);
-      this.backdrop.setMusic?.(false);
-      this.scene.background = this.backdrop.scene.background;
-      this.scene.fog = this.backdrop.scene.fog;
-      for (const child of [...this.backdrop.scene.children]) this.scene.add(child);
-      this.useCamera(this.backdrop.camera);
-    } catch (e) {
-      console.error(e);
-      this.backdrop = null;
-      sky(this.scene, '#15305c', '#0b0e17', 120, 400);
-    }
-
-    // ----- the tiles: a model per game, and (in a browser) a copy of the real tile to show it -----
-    this.panel = this.hud.panel?.(CSS + menuHtml() + panelHtml()) ?? null;
-    const els = this.panel ? [...this.panel.querySelectorAll('.cp-menu .tile')] : [];
-    this.tiles = CATALOG.map((e, i) => {
-      const el = els[i] ?? null;
-      return {
-        i, c: i % this.cols, r: Math.floor(i / this.cols), name: e.name, blurb: e.blurb, tag: e.tags[0], num: `#${String(e.n).padStart(3, '0')}`,
-        el,
-        nodes: el ? { num: el.querySelector('.num'), name: el.querySelector('.name'), blurb: el.querySelector('.blurb'), tag: el.querySelector('.tag') } : null,
-        cur: 0,                      // how corrupted it looks right now, 0..1
-        goal: 0,                     // what the player asked for (click, burst, spread)
-        thr: Math.random() * 0.85,   // where the level slider reaches this tile
-        seed: Math.random() * 100,
-        colour: GLITCH[0],
-        pose: { x: 0, y: 0, rot: 0, sx: 1, sy: 1 },
-        dirty: false,
-        staticEl: null,
-      };
-    });
-    this.menuEl = this.$('[data-cp=menu]');
-    this.bars = this.panel ? [...this.panel.querySelectorAll('.cp-bar')] : [];
-    this.collectHeadText();
+    this.scene.background = null;
+    this.panel = this.hud.panel?.(CSS + panelHtml()) ?? null;
+    if (!this.panel) return;       // no page (tests): nothing to show
 
     this.bindPanel();
-    this.hud.hint('Click a tile to corrupt it (Shift-click repairs) · C hides the panel · Space corrupts a random tile');
-    this.log(`copy of the arcade loaded: ${this.tiles.length} clean tiles`);
-    this.refreshPanel();
+    this.hud.hint('A sealed copy of the arcade. Click its tiles to corrupt them, use the panel, or type code that runs inside it.');
+    this.openCopy();
+  }
+
+  // ------------------------------------------------------------------ the copy
+
+  /** Says why there is no copy, in the space where it would be. */
+  noCopy(text) {
+    this.panel?.querySelector('.cp-nocopy')?.remove();
+    const note = document.createElement('div');
+    note.className = 'cp-nocopy';
+    note.textContent = text;
+    this.panel?.prepend(note);
+  }
+
+  async openCopy() {
+    if (typeof window !== 'undefined' && window.__corruptCopy) { this.noCopy('This is already a copy, and a copy inside a copy would never end. Open Corruption from the real arcade.'); return; }
+    let port = null;
+    if (typeof location !== 'undefined' && location.protocol === 'file:') {
+      // The desktop app's window is a file, which cannot be framed safely: use the server the app runs on this computer.
+      try { const info = await desktopHost()?.info?.(); if (info?.ok) port = info.port; } catch { /* no host server */ }
+    }
+    const url = copyUrl(location, port);
+    if (!url) {
+      this.noCopy('The copy needs the website, or the server inside the Windows app (Host in the menu). It is not running here yet.');
+      return;
+    }
+    const frame = document.createElement('iframe');
+    frame.className = 'cp-frame';
+    frame.title = 'Sealed copy of the arcade';
+    // Scripts may run (it is the arcade), but with no same-origin access it can never reach this page's storage, cookies or DOM.
+    frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock allow-forms');
+    frame.setAttribute('allow', 'autoplay; gamepad; fullscreen');
+    frame.src = url;
+    this.panel.prepend(frame);
+    this.frame = frame;
+    this.copyReady = false;
+
+    this.onMessage = (e) => {
+      if (!this.frame || e.source !== this.frame.contentWindow) return;   // only our own copy speaks to us
+      const m = e.data;
+      if (!m || m.source !== 'corruption-copy') return;
+      this.fromCopy(m);
+    };
+    window.addEventListener('message', this.onMessage);
+
+    // Some places cannot run a sealed copy (an app that serves its own files without allowing other pages to load them): say so instead of leaving a blank screen.
+    this.bootTimer = setTimeout(() => {
+      if (!this.copyReady) this.noCopy('The copy did not start. This version of the app cannot run it; the website and the Windows app can.');
+    }, 20000);
+  }
+
+  /** Orders to the copy. Only the shapes the agent understands are ever sent. */
+  toCopy(msg) {
+    try { this.frame?.contentWindow?.postMessage(msg, '*'); } catch { /* the copy is still loading */ }
+  }
+
+  fromCopy(m) {
+    if (m.t === 'hello') {
+      this.copyReady = true;
+      clearTimeout(this.bootTimer);
+      this.panel?.querySelector('.cp-nocopy')?.remove();
+      // A freshly booted copy starts clean: give it the settings the panel shows.
+      this.toCopy({ t: 'cmd', name: 'tool-' + this.tool });
+      for (const [id, on] of Object.entries(this.fx)) this.toCopy({ t: 'cmd', name: 'effect', arg: { id, on } });
+      this.toCopy({ t: 'cmd', name: 'spread', arg: this.spread });
+      this.toCopy({ t: 'cmd', name: 'speed', arg: this.speed });
+      this.toCopy({ t: 'cmd', name: 'level', arg: this.level });
+      this.say('the copy booted', 's');
+    } else if (m.t === 'state') {
+      this.state = { broken: m.broken, total: m.total, avg: m.avg };
+      this.syncPanel(m);
+    } else if (m.t === 'result') {
+      const text = m.ok ? `← ${m.value}` : `✗ ${m.error}`;
+      if (this.pending.has(m.id)) { this.pending.delete(m.id); this.say(text, m.ok ? '' : 'e'); }
+    } else if (m.t === 'console') {
+      this.say(`[${m.level}] ${m.text}`, m.level === 'error' ? 'e' : 's');
+    } else if (m.t === 'log') {
+      this.say(m.line, 's');
+    }
+    if (this.remote?.open && ['state', 'result', 'console', 'log', 'hello'].includes(m.t)) this.queueUp(m);
   }
 
   // ------------------------------------------------------------------ panel
 
+  $(sel) { return this.panel?.querySelector(sel) ?? null; }
+
   bindPanel() {
     const p = this.panel;
-    if (!p) return;
-    // The arcade reads clicks on the whole window, so keep everything here off it.
+    // The arcade reads clicks on the whole window; keep everything done on this panel off it.
     this.onPanelDown = (e) => e.stopPropagation();
     this.onPanelClick = (e) => {
       const b = e.target.closest?.('[data-act]');
-      if (b) { this.act(b.dataset.act); return; }
-      const tileEl = e.target.closest?.('.cp-menu .tile');
-      if (tileEl) { this.pokeTile(this.tiles[Number(tileEl.dataset.i)], e.shiftKey); return; }
-      if (e.target.closest?.('.cp-menu button')) e.preventDefault();   // the copy's other buttons do nothing
+      if (b) this.act(b.dataset.act);
     };
     this.onPanelInput = (e) => {
       const t = e.target;
-      if (t.dataset?.fx) this.setEffect(t.dataset.fx, t.checked);
-      else if (t.dataset?.cp === 'level') this.setLevel(Number(t.value) / 100);
-      else if (t.dataset?.cp === 'spread') { this.spread = t.checked; this.log(this.spread ? 'spreading: ON' : 'spreading: off'); }
-      else if (t.dataset?.cp === 'speed') this.speed = Number(t.value);
+      this.localAt = Date.now();   // the copy's own report must not undo what is being dragged right now
+      if (t.dataset?.fx) { this.fx[t.dataset.fx] = t.checked; this.toCopy({ t: 'cmd', name: 'effect', arg: { id: t.dataset.fx, on: t.checked } }); }
+      else if (t.dataset?.cp === 'level') { this.level = Number(t.value) / 100; this.toCopy({ t: 'cmd', name: 'level', arg: this.level }); this.showLevel(); }
+      else if (t.dataset?.cp === 'spread') { this.spread = t.checked; this.toCopy({ t: 'cmd', name: 'spread', arg: this.spread }); }
+      else if (t.dataset?.cp === 'speed') { this.speed = Number(t.value); this.toCopy({ t: 'cmd', name: 'speed', arg: this.speed }); }
+      else if (t.dataset?.cp === 'snippet') {
+        const s = SNIPPETS[Number(t.value)];
+        if (s) this.$('[data-cp=code]').value = s.code;
+      }
+    };
+    this.onKey = (e) => {
+      if (e.target?.dataset?.cp === 'code' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.act('run'); }
+      e.stopPropagation();   // typing in the code box must not drive the arcade's own keys (C, Space...)
     };
     p.addEventListener('pointerdown', this.onPanelDown);
     p.addEventListener('click', this.onPanelClick);
     p.addEventListener('input', this.onPanelInput);
+    p.addEventListener('keydown', this.onKey);
+    p.addEventListener('keyup', (e) => e.stopPropagation());
   }
 
-  $(sel) { return this.panel?.querySelector(sel) ?? null; }
-
-  refreshPanel() {
-    if (!this.panel) return;
+  showLevel() {
     const lt = this.$('[data-cp=levelText]');
     if (lt) lt.textContent = `${Math.round(this.level * 100)}%`;
-    this.panel.querySelectorAll('[data-act^=tool-]').forEach((b) => b.classList.toggle('on', b.dataset.act === `tool-${this.tool}`));
-    const log = this.$('[data-cp=log]');
-    if (log) log.textContent = this.logLines.join('\n');
   }
 
-  log(line) {
-    this.logLines.push(`> ${line}`);
-    if (this.logLines.length > 5) this.logLines.shift();
-    this.refreshPanel();
+  /** Mirrors what the copy says is happening (so a remote screen changing things shows here too). */
+  syncPanel(m) {
+    if (Date.now() - (this.localAt || 0) < 900) return;
+    if (typeof m.level === 'number' && Math.abs(m.level - this.level) > 0.004) {
+      this.level = m.level;
+      const s = this.$('[data-cp=level]'); if (s) s.value = String(Math.round(m.level * 100));
+    }
+    if (m.tool && m.tool !== this.tool) this.tool = m.tool;
+    this.panel?.querySelectorAll('[data-act^=tool-]').forEach((b) => b.classList.toggle('on', b.dataset.act === `tool-${this.tool}`));
+    if (m.fx) for (const [id, on] of Object.entries(m.fx)) {
+      this.fx[id] = on;
+      const c = this.$(`[data-fx=${id}]`); if (c && c.checked !== on) c.checked = on;
+    }
+    if (typeof m.spread === 'boolean') { this.spread = m.spread; const c = this.$('[data-cp=spread]'); if (c && c.checked !== m.spread) c.checked = m.spread; }
+    this.showLevel();
   }
 
-  /** Everything a panel button can do — public so tests drive it the same way. */
+  say(text, cls = '') {
+    this.outLines.push({ text, cls });
+    if (this.outLines.length > 60) this.outLines.shift();
+    const out = this.$('[data-cp=out]');
+    if (!out) return;
+    const line = document.createElement('div');
+    if (cls) line.className = cls;
+    line.textContent = text;
+    out.appendChild(line);
+    while (out.childNodes.length > 60) out.firstChild.remove();
+    out.scrollTop = out.scrollHeight;
+  }
+
+  /** Everything a panel button can do — the same names the remote screen uses. */
   act(name) {
     switch (name) {
-      case 'tool-corrupt': this.tool = 'corrupt'; break;
-      case 'tool-repair': this.tool = 'repair'; break;
-      case 'random': this.corruptRandom(1); break;
-      case 'burst': this.corruptRandom(8); break;
-      case 'all': this.corruptAll(); break;
-      case 'repair': this.repairAll(); break;
-      case 'crash': this.crash(); break;
+      case 'random': case 'burst': case 'all': case 'repair': case 'crash':
+        this.toCopy({ t: 'cmd', name }); break;
+      case 'tool-corrupt': case 'tool-repair': case 'tool-play':
+        this.tool = name.slice(5);
+        this.toCopy({ t: 'cmd', name });
+        this.panel?.querySelectorAll('[data-act^=tool-]').forEach((b) => b.classList.toggle('on', b.dataset.act === name));
+        break;
+      case 'reload': this.reloadCopy(); break;
+      case 'run': this.runCode(this.$('[data-cp=code]')?.value ?? ''); break;
+      case 'clear-out': { const o = this.$('[data-cp=out]'); if (o) o.textContent = ''; this.outLines = []; break; }
       case 'hide': this.setPanelVisible(false); break;
       case 'show': this.setPanelVisible(true); break;
-      default: return;
+      case 'remote-on': this.startRemote(); break;
+      case 'remote-off': this.stopRemote(); break;
+      default: return false;
     }
-    this.refreshPanel();
+    return true;
+  }
+
+  /** Sends code into the copy and waits for what it says. */
+  runCode(code, from = 'you') {
+    if (!code.trim()) return null;
+    const id = `e${++this.evalCount}`;
+    this.pending.set(id, from);
+    this.say(`${from === 'you' ? '→' : '→ (remote)'} ${code.length > 90 ? `${code.slice(0, 90)}…` : code}`, 's');
+    this.toCopy({ t: 'eval', id, code });
+    return id;
+  }
+
+  reloadCopy() {
+    if (!this.frame) return;
+    this.copyReady = false;
+    this.frame.src = this.frame.src;   // boots a fresh, clean copy
+    this.say('rebooting the copy…', 's');
   }
 
   setPanelVisible(on) {
@@ -277,293 +324,125 @@ export default class Corruption extends Game {
     const mini = this.$('.cp-mini');
     if (box) box.hidden = !on;
     if (mini) mini.hidden = on;
-    this.menuEl?.classList.toggle('cp-wide', !on);
+    this.frame?.classList.toggle('cp-wide', !on);
   }
 
-  setEffect(id, on) {
-    if (!(id in this.fx)) return;
-    this.fx[id] = !!on;
-    this.log(`${id}: ${on ? 'ON' : 'off'}`);
+  // ------------------------------------------------------------------ remote control
+
+  /** Places for the relay, best first: this page's own server, then the server inside the Windows app. */
+  async relayBases() {
+    const bases = [];
+    const add = (b) => { b = String(b || '').replace(/\/+$/, ''); if (b && !bases.includes(b)) bases.push(b); };
+    if (typeof location !== 'undefined' && /^https?:$/.test(location.protocol)) add(location.origin);
+    try { add(hubUrl()); } catch { /* no hub chosen */ }
+    let info = null;
+    try { info = await desktopHost()?.info?.(); } catch { /* not the desktop app */ }
+    if (info?.ok) add(`http://localhost:${info.port}`);
+    return { bases, info };
   }
 
-  setLevel(v) {
-    this.level = clamp(v, 0, 1);
-    if (this.panel) {
-      const s = this.$('[data-cp=level]');
-      if (s && Number(s.value) !== Math.round(this.level * 100)) s.value = String(Math.round(this.level * 100));
+  async startRemote() {
+    const box = this.$('[data-cp=remote]');
+    if (!box) return;
+    box.innerHTML = '<span class="cp-sub">Connecting…</span>';
+    const { bases, info } = await this.relayBases();
+    let session = null;
+    for (const base of bases) {
+      try {
+        const res = await fetch(`${base}/api/corrupt/open`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: timeout(5000) });
+        const j = await res.json();
+        if (j.ok) { session = { base, code: j.code, token: j.token }; break; }
+      } catch { /* try the next one */ }
     }
-    this.refreshPanel();
-  }
-
-  // ------------------------------------------------------------ corruption
-
-  corruptTile(tile, amount = 1) {
-    tile.goal = clamp(Math.max(tile.goal, amount), 0, 1);
-    this.audio.tone?.(rand(90, 260), 0.05, { type: 'sawtooth', gain: 0.05 });
-  }
-
-  repairTile(tile) {
-    tile.goal = 0;
-    tile.thr = 2;          // the level slider can't re-corrupt a tile you fixed by hand
-    this.audio.tone?.(620, 0.06, { type: 'sine', gain: 0.05 });
-  }
-
-  corruptRandom(n) {
-    const clean = this.tiles.filter((t) => t.goal < 1);
-    for (let k = 0; k < n && clean.length; k++) {
-      const t = clean.splice(randInt(0, clean.length - 1), 1)[0];
-      this.corruptTile(t);
-      if (n === 1) this.log(`${t.name} corrupted`);
+    if (!session) {
+      box.innerHTML = '<div class="cp-sub">The remote control needs the server inside the Windows app (Host in the menu) or the website\'s server, and none answered.</div><button type="button" data-act="remote-on">Try again</button>';
+      return;
     }
-    if (n > 1) this.log(`burst: ${n} tiles corrupted`);
+    this.remote = { ...session, open: true, since: 0, info };
+    // The links other devices should open: this computer's Wi-Fi addresses when the relay is on this computer.
+    const here = /\/\/(localhost|127\.0\.0\.1)/.test(session.base);
+    const bases2 = here && info?.addresses?.length ? info.addresses.map((a) => `${info.scheme || 'http'}://${a.ip}:${info.port}`) : [session.base];
+    const links = bases2.map((b) => `${b}/corruption-remote.html?code=${session.code}`);
+    box.innerHTML = `<div>Open this on the other device:</div>${links.map((l) => `<div class="cp-url">${l}</div>`).join('')}
+      <div>or open <b>corruption-remote.html</b> there and type the code:</div><div class="cp-code-big">${session.code}</div>
+      <div class="cp-safe">It can only reach this sealed copy. Anyone with the code can type code into the copy, so only share it with who you want to.</div>
+      <button type="button" data-act="remote-off" class="cp-danger">Stop remote control</button>`;
+    this.say(`remote control on: code ${session.code}`, 's');
+    this.pollRemote();
+    this.pumpUp();
   }
 
-  corruptAll() {
-    for (const t of this.tiles) this.corruptTile(t);
-    this.log('everything corrupted');
+  async post(action, body) {
+    const r = this.remote;
+    const res = await fetch(`${r.base}/api/corrupt/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: r.code, token: r.token, ...body }) });
+    return res.json();
   }
 
-  repairAll() {
-    for (const t of this.tiles) { t.goal = 0; t.thr = Math.random() * 0.85; }   // a clean copy: the slider works on every tile again
-    this.level = 0;
-    const s = this.$('[data-cp=level]');
-    if (s) s.value = '0';
-    this.log('copy restored');
-    this.refreshPanel();
+  /** Waits for orders from the other device and forwards the allowed ones (and only those) to the copy. */
+  async pollRemote() {
+    while (this.remote?.open) {
+      try {
+        const j = await this.post('host-poll', { since: this.remote.since });
+        if (!j.ok) { this.say('remote control ended', 's'); this.stopRemote(false); return; }
+        this.remote.since = j.last ?? this.remote.since;
+        for (const { msg } of j.msgs) this.fromRemote(msg);
+      } catch { await new Promise((r) => setTimeout(r, 1500)); }
+    }
   }
 
-  /** The fake blue screen. It only covers the game; clicking or pressing a key reboots it. */
-  crash() {
-    if (this.crashed) return;
-    this.crashed = true;
-    this.log('the copy has crashed');
-    this.audio.boom?.();
-    if (!this.panel) return;
-    const div = document.createElement('div');
-    div.className = 'cp-crash';
-    div.innerHTML = '<div><b>:(</b>The copy of the arcade ran into a problem.<br>'
-      + 'Only this copy crashed. The real 100 Mimi Games is fine.<br><br>'
-      + 'CORRUPTION_PANEL_WENT_TOO_FAR<br><br>Click anywhere to reboot the copy.</div>';
-    div.addEventListener('click', () => this.reboot());
-    this.panel.appendChild(div);
-    this.crashEl = div;
+  fromRemote(m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'cmd' && typeof m.name === 'string') {
+      if (m.name === 'reload') this.reloadCopy(); else this.toCopy({ t: 'cmd', name: m.name, arg: m.arg });
+    } else if (m.t === 'eval' && typeof m.code === 'string') {
+      // The answer goes back to the remote screen under the id it chose.
+      this.toCopy({ t: 'eval', id: String(m.id || '').slice(0, 20) || `r${++this.evalCount}`, code: m.code });
+      this.say(`→ (remote) ${m.code.length > 80 ? `${m.code.slice(0, 80)}…` : m.code}`, 's');
+    } else if (m.t === 'reload') this.reloadCopy();
+    else if (m.t === 'ping') this.queueUp({ t: 'pong' });
   }
 
-  reboot() {
-    this.crashed = false;
-    this.crashEl?.remove();
-    this.crashEl = null;
-    this.repairAll();
-    this.log('rebooted: clean copy');
+  queueUp(m) {
+    if (m.t === 'state') this.upQueue = this.upQueue.filter((x) => x.t !== 'state');   // only the newest state matters
+    this.upQueue.push(m);
+    if (this.upQueue.length > 80) this.upQueue.splice(0, this.upQueue.length - 80);
   }
 
-  /** The number of tiles that are clearly broken, and the average. */
-  stats() {
-    const broken = this.tiles.filter((t) => t.cur > 0.5).length;
-    const avg = this.tiles.reduce((s, t) => s + t.cur, 0) / this.tiles.length;
-    return { broken, avg };
+  async pumpUp() {
+    while (this.remote?.open) {
+      await new Promise((r) => setTimeout(r, 350));
+      if (!this.upQueue.length) continue;
+      const msgs = this.upQueue.splice(0, 40);
+      try { await this.post('up', { msgs }); } catch { /* it will catch up */ }
+    }
   }
 
-  /** Tiles that touch this one in the grid (left, right, above, below). */
-  neighbours(t) {
-    return this.tiles.filter((o) => (o.r === t.r && Math.abs(o.c - t.c) === 1) || (o.c === t.c && Math.abs(o.r - t.r) === 1));
+  async stopRemote(tell = true) {
+    const r = this.remote;
+    if (!r) return;
+    r.open = false;
+    if (tell) { try { await this.post('close', {}); } catch { /* already gone */ } }
+    this.remote = null;
+    const box = this.$('[data-cp=remote]');
+    if (box) box.innerHTML = '<button type="button" data-act="remote-on">Control from another device</button>';
   }
 
   // ------------------------------------------------------------------ frame
 
-  update(dt) {
+  update() {
     if (this.input.hit('KeyC')) this.setPanelVisible(!this.panelVisible);
-    if (this.input.hit('Space')) this.corruptRandom(1);
-    if (this.input.hit('Backspace', 'KeyR')) this.repairAll();
-    if (this.crashed && this.input.hit('Enter', 'Escape')) this.reboot();
-
-    this.backdrop?.update(dt);
-    this.measureCols(dt);
-    this.runSpread(dt);
-
-    let avg = 0;
-    for (const t of this.tiles) {
-      const goal = Math.max(t.goal, this.level > t.thr ? clamp((this.level - t.thr) * 8, 0.35, 1) : 0);
-      // Corruption creeps in; repair snaps back faster.
-      const rate = goal > t.cur ? 0.9 : 2.5;
-      t.cur += clamp(goal - t.cur, -rate * dt, rate * dt);
-      avg += t.cur;
-      this.animate(t);
-    }
-    avg /= this.tiles.length;
-
-    this.textClock += dt;
-    if (this.textClock > 0.12) {
-      this.textClock = 0;
-      for (const t of this.tiles) this.refreshLook(t);
-      this.corruptHead(avg);
-    }
-    this.animateBars(avg);
-
-    // The whole page shakes a little once a lot is corrupted.
-    if (this.menuEl) {
-      const shake = this.fx.wobble ? avg * 5 : 0;
-      this.menuEl.style.translate = shake > 0.05 ? `${rand(-shake, shake).toFixed(1)}px ${rand(-shake, shake).toFixed(1)}px` : '';
-    }
-
-    const s = this.stats();
-    this.hud.stat('Broken', `${s.broken} / ${this.tiles.length}`);
-    this.hud.stat('Corruption', `${Math.round(avg * 100)}%`, avg > 0.7);
-  }
-
-  /** How many tiles fit in a row at this window size (the real grid reflows), so "touching" stays right. */
-  measureCols(dt) {
-    this.colsClock += dt;
-    if (this.colsClock < 1 || !this.tiles[0]?.el) return;
-    this.colsClock = 0;
-    const top = this.tiles[0].el.offsetTop;
-    let n = 0;
-    for (const t of this.tiles) { if (t.el.offsetTop !== top) break; n++; }
-    if (n > 0 && n !== this.cols) {
-      this.cols = n;
-      for (const t of this.tiles) { t.c = t.i % n; t.r = Math.floor(t.i / n); }
-    }
-  }
-
-  /** What clicking a tile does: the chosen tool, or the opposite while Shift is held. */
-  pokeTile(tile, invert = false) {
-    if (!tile || this.crashed) return;
-    const repair = (this.tool === 'repair') !== invert;
-    if (repair) { this.repairTile(tile); this.log(`${tile.name} repaired`); } else { this.corruptTile(tile); this.log(`${tile.name} corrupted`); }
-  }
-
-  /** Corruption that spreads: fully broken tiles infect a neighbour now and then. */
-  runSpread(dt) {
-    if (!this.spread) return;
-    this.spreadClock += dt;
-    const every = 1.4 / this.speed;
-    if (this.spreadClock < every) return;
-    this.spreadClock = 0;
-    const sick = this.tiles.filter((t) => t.cur > 0.8);
-    if (!sick.length) return;
-    const from = sick[randInt(0, sick.length - 1)];
-    const near = this.neighbours(from).filter((t) => t.goal < 1);
-    if (near.length) this.corruptTile(near[randInt(0, near.length - 1)]);
-  }
-
-  /** The pose of a tile (jitter, tilt, melt, flip) — kept as numbers so it can be checked, then put on the page. */
-  animate(t) {
-    const c = t.cur;
-    const p = t.pose;
-    if (c < 0.01) {
-      if (t.dirty) { p.x = 0; p.y = 0; p.rot = 0; p.sx = 1; p.sy = 1; this.applyPose(t); this.clearLook(t); t.dirty = false; }
-      return;
-    }
-    t.dirty = true;
-    const wob = this.fx.wobble ? c : 0;
-    const melt = this.fx.melt ? c : 0;
-    p.x = wob * (rand(-7, 7) + Math.sin(this.time * 9 + t.seed) * 4);
-    p.y = wob * rand(-5, 5) + melt * 26;
-    p.rot = wob * Math.sin(this.time * 4 + t.seed) * 0.16 + (this.fx.flip && c > 0.5 ? Math.PI : 0);
-    p.sx = 1 + wob * rand(-0.05, 0.05);
-    p.sy = 1 - melt * 0.5 + wob * rand(-0.04, 0.04);
-    this.applyPose(t);
-  }
-
-  applyPose(t) {
-    if (!t.el) return;
-    const p = t.pose;
-    // The independent transform properties stack on the tile's own turning animation instead of replacing it.
-    t.el.style.translate = p.x || p.y ? `${p.x.toFixed(1)}px ${p.y.toFixed(1)}px` : '';
-    t.el.style.rotate = p.rot ? `${p.rot.toFixed(3)}rad` : '';
-    t.el.style.scale = p.sx !== 1 || p.sy !== 1 ? `${p.sx.toFixed(3)} ${p.sy.toFixed(3)}` : '';
-  }
-
-  /** Re-draws a tile's text and colours; clean tiles are only touched once, when they heal. */
-  refreshLook(t) {
-    if (!t.el || !t.dirty) return;
-    const c = t.cur;
-    const n = t.nodes;
-    const scr = (s, k = 1) => (this.fx.scramble ? glitchText(s, c * k) : s);
-    n.num.textContent = scr(t.num);
-    n.name.textContent = scr(t.name);
-    n.blurb.textContent = scr(t.blurb, 0.8);
-    n.tag.textContent = scr(t.tag);
-
-    const blackout = this.fx.blackout && c > 0.6;
-    if (this.fx.colours && Math.random() < 0.25 + c * 0.5) t.colour = GLITCH[randInt(0, GLITCH.length - 1)];
-    const glitchy = this.fx.colours && c > 0.2;
-    t.el.style.background = blackout ? '#000' : glitchy ? `linear-gradient(160deg, ${t.colour}, #0a0a14)` : '';
-    t.el.style.borderColor = glitchy ? t.colour : '';
-    for (const k of Object.keys(n)) n[k].style.opacity = blackout && c > 0.8 ? '0' : '';
-
-    if (this.fx.static && c > 0.05) {
-      if (!t.staticEl) { t.staticEl = document.createElement('i'); t.staticEl.className = 'cp-static'; t.el.appendChild(t.staticEl); }
-      const a = randInt(2, 7); const b = a + randInt(3, 26);
-      t.staticEl.style.backgroundImage = `repeating-linear-gradient(${randInt(0, 180)}deg, rgba(255,255,255,.75) 0 ${a}px, rgba(0,0,0,.6) ${a}px ${b}px)`;
-      t.staticEl.style.opacity = String(Math.min(0.85, c * 0.9));
-    } else if (t.staticEl) {
-      t.staticEl.style.opacity = '0';
-    }
-  }
-
-  /** Puts a healed tile back exactly as the real one looks. */
-  clearLook(t) {
-    if (!t.el) return;
-    const n = t.nodes;
-    n.num.textContent = t.num; n.name.textContent = t.name; n.blurb.textContent = t.blurb; n.tag.textContent = t.tag;
-    t.el.style.background = ''; t.el.style.borderColor = '';
-    for (const k of Object.keys(n)) n[k].style.opacity = '';
-    if (t.staticEl) t.staticEl.style.opacity = '0';
-  }
-
-  /** Every piece of text in the menu's header (title, tagline, what's new, buttons, chips) so it can be scrambled too. */
-  collectHeadText() {
-    this.headText = [];
-    const head = this.$('.menu-head');
-    if (!head || typeof document.createTreeWalker !== 'function') return;
-    const walker = document.createTreeWalker(head, 4);   // 4 = text nodes
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (n.nodeValue.trim()) this.headText.push({ node: n, orig: n.nodeValue });
-    }
-    this.searchBox = head.querySelector('input');
-    this.searchOrig = this.searchBox?.placeholder ?? '';
-    this.titleSpans = [...head.querySelectorAll('h1 span')];
-  }
-
-  corruptHead(avg) {
-    if (!this.headText?.length) return;
-    if (avg < 0.03) {
-      if (this.headShown === 'clean') return;
-      this.headShown = 'clean';
-      for (const h of this.headText) h.node.nodeValue = h.orig;
-      if (this.searchBox) this.searchBox.placeholder = this.searchOrig;
-      for (const s of this.titleSpans) s.style.color = '';
-      return;
-    }
-    this.headShown = 'bad';
-    if (this.fx.scramble) {
-      for (const h of this.headText) h.node.nodeValue = glitchText(h.orig, avg * 0.8);
-      if (this.searchBox) this.searchBox.placeholder = glitchText(this.searchOrig, avg * 0.8);
-    }
-    if (this.fx.colours && avg > 0.3) for (const s of this.titleSpans) s.style.color = Math.random() < avg * 0.5 ? GLITCH[randInt(0, GLITCH.length - 1)] : '';
-  }
-
-  animateBars(avg) {
-    for (const bar of this.bars) {
-      const on = this.fx.bars && avg > 0.03;
-      if (!on) { bar.style.opacity = '0'; continue; }
-      if (Math.random() < 0.08 + avg * 0.4) {
-        bar.style.top = `${rand(8, 92).toFixed(1)}%`;
-        bar.style.height = `${rand(4, 24 + avg * 60).toFixed(0)}px`;
-        bar.style.background = GLITCH[randInt(0, GLITCH.length - 1)];
-        bar.style.opacity = rand(0.25, 0.65).toFixed(2);
-      } else {
-        bar.style.opacity = String(Number(bar.style.opacity || 0) * 0.8);
-      }
-    }
+    this.hud.stat('Broken', `${this.state.broken} / ${this.state.total || '—'}`);
+    this.hud.stat('Corruption', `${Math.round(this.state.avg * 100)}%`, this.state.avg > 0.7);
   }
 
   dispose() {
+    this.stopRemote(true);
+    clearTimeout(this.bootTimer);
+    if (this.onMessage) window.removeEventListener('message', this.onMessage);
     this.panel?.removeEventListener('pointerdown', this.onPanelDown);
     this.panel?.removeEventListener('click', this.onPanelClick);
     this.panel?.removeEventListener('input', this.onPanelInput);
-    this.crashEl?.remove();
-    try { this.backdrop?.dispose?.(); } catch (e) { console.error(e); }
+    this.panel?.removeEventListener('keydown', this.onKey);
+    if (this.frame) { this.frame.src = 'about:blank'; this.frame.remove(); this.frame = null; }
   }
 }

@@ -5,6 +5,15 @@ Newest update first. Every update is also in its own file in the "updates"
 folder. Each one is released to the website and the Windows app together
 (the app updates itself the next time you open it).
 
+v1.0.77  -  5 Dec 2026
+Corruption: a real copy of the arcade, live code and a remote control
+---------------------------------------------------------------------
+Corruption now runs an actual second copy of the whole arcade inside itself instead of a drawing of the menu. The copy is sealed: it has its own empty in-memory storage and cannot reach the real arcade, so your saves, scores, account, settings and Rocoins are never touched, and everything in it is gone when you close the game.
+You can play in the copy, or set the clicking tool to Corrupt or Repair. The panel has the corruption level slider, eight effects (colour glitch, scrambled names, wobble, melt, TV static, flip, blackout, tearing bars), spreading corruption, Burst, Corrupt all, Repair all, Crash it (a fake crash screen) and Reboot the copy.
+New: a code box. Type real code and it runs inside the copy while it runs: engine.corruptRandom(5), change the page, or even rewrite the copy's own menu code (menu.render = ...). It comes with ten examples. Rebooting the copy gives a clean arcade again.
+New: remote control. Press Control from another device in the panel to get a 6 letter code and a web address (the Windows app lists this computer's Wi-Fi addresses). Open it on a phone or laptop: it has the same buttons, a live view of the damage and its own code box, so you can mess with the copy from a different screen. Anyone with the code can type code into the copy, but only into the copy, and the code stops working when you stop remote control or close the game.
+The remote needs the server inside the Windows app (Host) or the website's server. The copy needs the website or the Windows app; the Android app may not be able to run it and will say so.
+
 v1.0.76  -  5 Dec 2026
 Corruption now looks exactly like the real menu
 -----------------------------------------------

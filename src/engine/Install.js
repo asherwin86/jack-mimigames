@@ -55,7 +55,7 @@ if (typeof window !== 'undefined') {
   addEventListener('appinstalled', () => { deferred = null; notify(); });
   // Registered only on the real website (not the dev server, the desktop app or the Android app, which already
   // bundle everything). It is what lets the browser offer to install the site and keeps it working offline.
-  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !window.Capacitor
+  if (!window.__corruptCopy && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !window.Capacitor
       && !/Electron/i.test(navigator.userAgent || '') && !(import.meta.env && import.meta.env.DEV)) {
     addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
   }

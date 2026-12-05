@@ -6,7 +6,7 @@ FROM node:22-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY server.js ./
+COPY server.js corruptRelay.js ./
 ENV HUB_API_ONLY=1 PORT=8080
 EXPOSE 8080
 CMD ["node", "server.js"]

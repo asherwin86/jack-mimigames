@@ -2,6 +2,10 @@
  *  menu, under the trailer. Keep entries brief; this isn't a commit log. */
 export const CHANGELOG = [
   {
+    title: 'Corruption: a real copy of the arcade, live code and a remote control',
+    detail: 'The bonus game Corruption now runs an actual second copy of the whole arcade inside itself, sealed off so it can never touch your real saves, scores, account or Rocoins. You can play it, corrupt it with the panel (tiles melt, flip, scramble, go black and spread), or type real code that runs inside the copy while it is running, even rewriting the menu own code. Reboot the copy and it comes back clean. Press Control from another device to get a code and a web address: open it on a phone or laptop on the same Wi-Fi and you get the same buttons and a code box that drive the copy from there.',
+  },
+  {
     title: 'Corruption now looks exactly like the real menu',
     detail: 'The bonus game Corruption now shows a copy of this whole menu built from the real one: the rainbow sky and floating props, the turning title, the trailer and the What is new box, the search box and buttons, the chips and all the game tiles, with a Corruption Panel to wreck it with: a corruption slider, glitch colours, scrambled names, wobble, melt, TV static, flip, blackout, tearing bars, spreading corruption, a burst, corrupt or repair everything, and a fake crash screen. Click a tile to corrupt it and Shift-click to repair it. It is only a copy: nothing it does reaches the real arcade, your scores, your settings or your Rocoins, and nothing is saved when you leave.',
   },

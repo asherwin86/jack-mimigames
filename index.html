@@ -29,6 +29,29 @@
     <meta name="apple-mobile-web-app-title" content="100 Mimi Games" />
     <link rel="stylesheet" href="/src/styles.css" />
     <!-- Parental controls: the rules and the play-time counter. A classic script (not part of the bundle) so the Unity game pages can load the very same file. -->
+    <!-- Corruption (a bonus game) runs a sealed copy of this page inside itself. In that copy nothing may reach the real arcade's saved data: it gets its own empty,
+         in-memory storage instead of the browser's. Only ever applies when this page is inside another page (a frame) and asked to be a copy. -->
+    <script>
+      (function () {
+        try {
+          if (window.top === window || !/[?&]corruptcopy=1(&|$)/.test(location.search)) return;
+          var memory = function () {
+            var d = {};
+            return {
+              getItem: function (k) { return Object.prototype.hasOwnProperty.call(d, k) ? d[k] : null; },
+              setItem: function (k, v) { d[k] = String(v); },
+              removeItem: function (k) { delete d[k]; },
+              clear: function () { d = {}; },
+              key: function (i) { return Object.keys(d)[i] || null; },
+              get length() { return Object.keys(d).length; },
+            };
+          };
+          Object.defineProperty(window, 'localStorage', { value: memory(), configurable: true });
+          Object.defineProperty(window, 'sessionStorage', { value: memory(), configurable: true });
+          window.__corruptCopy = true;
+        } catch (e) { /* not a copy */ }
+      })();
+    </script>
     <script src="parental-core.js"></script>
   </head>
   <body>

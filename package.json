@@ -30,6 +30,7 @@
     "check:host": "node scripts/check-host.mjs",
     "check:finder": "node scripts/check-finder.mjs",
     "check:corruption": "node scripts/check-corruption.mjs",
+    "check:corruption-relay": "node scripts/check-corruption-relay.mjs",
     "check:bc-rules": "node scripts/check-blockcraft-rules.mjs",
     "check:bc-worlds": "node scripts/check-blockcraft-worlds.mjs",
     "check:bc-modes": "node scripts/check-blockcraft-modes.mjs",
@@ -66,6 +67,7 @@
       "dist/**",
       "electron/**",
       "hub-server/server.js",
+      "hub-server/corruptRelay.js",
       "hub-server/package.json",
       "hub-server/blockcraft-server.bundle.mjs"
     ],
