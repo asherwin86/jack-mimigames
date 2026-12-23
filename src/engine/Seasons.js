@@ -26,6 +26,17 @@ const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 
 export const isSchoolHoliday = (date) => { const day = iso(date); return SCHOOL_HOLIDAYS.some(([a, b]) => day >= a && day <= b); };
 
+/** Christmas runs from 1 December to 6 January: the tree, the snow and the red, green and gold sky (see ui/Christmas.js). */
+export function isChristmas(date = new Date(), override = null) {
+  if (override === 'off') return false;
+  if (override === 'christmas') return true;
+  if (override) return false;
+  return date.getMonth() === 11 || (date.getMonth() === 0 && date.getDate() <= 6);
+}
+
+/** Red, green, deep gold and pine, changing slowly rather than flashing. */
+export const CHRISTMAS_COLOURS = ['#c8102e', '#0b7a3b', '#b8860b', '#0f5c4a'];
+
 /** Days left of the school holidays, counting today (1 on the last day), or null when it is not the holidays. */
 export function holidayDaysLeft(date = new Date()) {
   const day = iso(date);
@@ -73,10 +84,11 @@ export function flashColour(palette, time, step = 0.5, fade = 0.15) {
 
 /**
  * The theme for a date, or null on an ordinary day: { id, label, palette: ['#rrggbb', ...] }.
- * `override` (from ?season=) forces the holiday colours ('holidays') or switches them off ('off').
+ * `override` (from ?season=) forces the holiday colours ('holidays') or Christmas ('christmas'), or switches them off ('off').
  */
 export function themeFor(date = new Date(), override = null, rng = Math.random) {
   if (override === 'off') return null;
+  if (isChristmas(date, override)) return { id: 'christmas', label: 'Merry Christmas!', palette: CHRISTMAS_COLOURS.slice(), step: 6, fade: 2 };
   if (override === 'holidays' || isSchoolHoliday(date)) return { id: 'holidays', label: 'School holidays: new colours every visit!', palette: randomPalette(rng) };
   return null;
 }

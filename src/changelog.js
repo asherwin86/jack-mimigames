@@ -2,6 +2,10 @@
  *  menu, under the trailer. Keep entries brief; this isn't a commit log. */
 export const CHANGELOG = [
   {
+    title: 'Merry Christmas! Trees, snow and fairy lights',
+    detail: 'The menu is dressed for Christmas: a decorated tree with twinkling lights and presents in each bottom corner, falling snow and a string of fairy lights along the top. The sky drifts slowly through red, green and gold. It stays until 6 January. To turn it off, press Settings and then Holiday colours.',
+  },
+  {
     title: 'Corruption: a real copy of the arcade, live code and a remote control',
     detail: 'The bonus game Corruption now runs an actual second copy of the whole arcade inside itself, sealed off so it can never touch your real saves, scores, account or Rocoins. You can play it, corrupt it with the panel (tiles melt, flip, scramble, go black and spread), or type real code that runs inside the copy while it is running, even rewriting the menu own code. Reboot the copy and it comes back clean. Press Control from another device to get a code and a web address: open it on a phone or laptop on the same Wi-Fi and you get the same buttons and a code box that drive the copy from there.',
   },

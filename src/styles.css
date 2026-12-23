@@ -674,3 +674,17 @@ html, body {
 .try-chip:hover, .try-chip.gp-over { border-color: #6ee7ff; background: rgba(110,231,255,.16); }
 .find-note { margin: 6px 0 0; min-height: 0; text-align: center; font-size: 13px; color: #ffd166; font-weight: 700; display: none; }
 .find-note.on { display: block; }
+
+/* ---- Christmas (December to 6 January, see ui/Christmas.js): fairy lights along the top of the menu ---- */
+body.xmas .menu::before {
+  content: ''; position: fixed; left: 0; right: 0; top: 0; height: 26px; z-index: 1; pointer-events: none;
+  background:
+    radial-gradient(circle at 20px 15px, #ff3b47 0 5px, rgba(255,59,71,.35) 6px 9px, transparent 10px) 0 0 / 160px 26px,
+    radial-gradient(circle at 60px 15px, #ffd23f 0 5px, rgba(255,210,63,.35) 6px 9px, transparent 10px) 0 0 / 160px 26px,
+    radial-gradient(circle at 100px 15px, #3ddc6b 0 5px, rgba(61,220,107,.35) 6px 9px, transparent 10px) 0 0 / 160px 26px,
+    radial-gradient(circle at 140px 15px, #4aa8ff 0 5px, rgba(74,168,255,.35) 6px 9px, transparent 10px) 0 0 / 160px 26px,
+    linear-gradient(#0c3d1c, #0c3d1c) 0 5px / 100% 3px no-repeat;
+  animation: xmas-glow 2.4s ease-in-out infinite;
+}
+@keyframes xmas-glow { 50% { filter: brightness(1.5); } }
+@media (prefers-reduced-motion: reduce) { body.xmas .menu::before { animation: none; } }

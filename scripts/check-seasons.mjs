@@ -10,7 +10,10 @@ ok(isSchoolHoliday(d(2026, 4, 3)) && isSchoolHoliday(d(2026, 4, 19)) && !isSchoo
 ok(isSchoolHoliday(d(2026, 6, 27)) && isSchoolHoliday(d(2026, 7, 12)) && !isSchoolHoliday(d(2026, 7, 13)), 'the July 2026 holidays are 27 Jun to 12 Jul');
 ok(isSchoolHoliday(d(2026, 12, 25)) && isSchoolHoliday(d(2027, 1, 10)) && !isSchoolHoliday(d(2027, 1, 27)), 'the summer holidays run over Christmas and the new year');
 ok(themeFor(d(2026, 8, 12)) === null && themeFor(d(2026, 11, 3)) === null, 'an ordinary school day has no theme');
-ok(themeFor(d(2026, 12, 25))?.id === 'holidays' && themeFor(d(2026, 10, 31)) === null, 'Christmas Day only gets colours because it is in the holidays; Halloween in term time gets none');
+ok(themeFor(d(2026, 12, 1))?.id === 'christmas' && themeFor(d(2026, 12, 25))?.id === 'christmas' && themeFor(d(2027, 1, 6))?.id === 'christmas', 'Christmas runs from 1 December to 6 January');
+ok(themeFor(d(2026, 11, 30)) === null && themeFor(d(2027, 1, 7))?.id === 'holidays' && themeFor(d(2026, 10, 31)) === null, 'then the holiday colours come back; Halloween in term time gets none');
+ok(themeFor(d(2026, 8, 12), 'christmas')?.id === 'christmas' && themeFor(d(2026, 12, 25), 'off') === null, '?season=christmas previews it and ?season=off hides it');
+ok(themeFor(d(2026, 12, 25)).step >= 2, 'the Christmas sky changes slowly instead of flashing');
 ok(themeFor(d(2026, 9, 26), 'off') === null && themeFor(d(2026, 8, 12), 'holidays')?.id === 'holidays', 'the ?season= override forces or switches off the holiday colours');
 for (const r of SCHOOL_HOLIDAYS) ok(r[0] <= r[1] && /^\d{4}-\d\d-\d\d$/.test(r[0]) && /^\d{4}-\d\d-\d\d$/.test(r[1]), `holiday range ${r[0]}..${r[1]} is well formed`);
 ok(SCHOOL_HOLIDAYS.every((r, i) => i === 0 || r[0] > SCHOOL_HOLIDAYS[i - 1][1]), 'holiday ranges do not overlap');

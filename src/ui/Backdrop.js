@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { box, lights, glow, rand, Burst, TAU, COLORS } from '../engine/utils.js';
 import { buildFlock } from './flyers.js';
 import { Settings } from '../engine/Settings.js';
+import { buildChristmas, isChristmas } from './Christmas.js';
 import { themeFor, seasonOverride, flashColour } from '../engine/Seasons.js';
 
 const GRAD_H = 256;
@@ -22,8 +23,8 @@ function paintRainbow(ctx, shift) {
 }
 
 /** The school holiday sky: one flat colour at a time, flashing through the palette. Returns the colour shown (kept dark enough for the menu text). */
-function paintTheme(ctx, palette, time) {
-  const c = new THREE.Color(flashColour(palette, time));
+function paintTheme(ctx, { palette, step, fade }, time) {
+  const c = new THREE.Color(flashColour(palette, time, step, fade));
   const hsl = {};
   c.getHSL(hsl);
   ctx.fillStyle = `hsl(${(hsl.h * 360).toFixed(1)}, ${(Math.min(0.85, hsl.s) * 100).toFixed(1)}%, 36%)`;
@@ -254,7 +255,7 @@ export function buildBackdrop(size, audio) {
   const ctx = canvas.getContext('2d');
   let theme = Settings.get('seasonal', true) ? themeFor(new Date(), seasonOverride()) : null;
   let skyTime = 0;   // seconds the menu has been open, for the flashing holiday colours
-  const paintSky = (shift) => (theme ? paintTheme(ctx, theme.palette, skyTime) : paintRainbow(ctx, shift));
+  const paintSky = (shift) => (theme ? paintTheme(ctx, theme, skyTime) : paintRainbow(ctx, shift));
   paintSky(0);
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -266,6 +267,9 @@ export function buildBackdrop(size, audio) {
 
   const camera = new THREE.PerspectiveCamera(55, size.w / size.h, 0.1, 300);
   camera.position.set(0, 2, 26);
+  const christmas = buildChristmas(scene, camera);
+  const showChristmas = (on) => christmas.setVisible(on && isChristmas(new Date(), seasonOverride()));
+  showChristmas(Settings.get('seasonal', true));
 
   // Every prop hangs off this group: one flag hides the lot and leaves the sky.
   const props = new THREE.Group();
@@ -394,6 +398,7 @@ export function buildBackdrop(size, audio) {
   window.addEventListener('pointerdown', onDown);
   window.addEventListener('pointerup', onUp);
   const dispose = () => {
+    christmas.dispose();
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerleave', onLeave);
     window.removeEventListener('pointerdown', onDown);
@@ -494,6 +499,7 @@ export function buildBackdrop(size, audio) {
   const update = (dt) => {
     t += dt;
     skyTime = t;
+    christmas.update(dt, t);
 
     // Cycle the hue. The gradient canvas is 2x256, so redrawing is cheap, but
     // there is no point doing it more often than the eye can tell — or at
@@ -507,7 +513,7 @@ export function buildBackdrop(size, audio) {
       } else {
         paintSky(shift);
         tex.needsUpdate = true;
-        if (theme) scene.fog.color.set(flashColour(theme.palette, skyTime)).multiplyScalar(0.25);
+        if (theme) scene.fog.color.set(flashColour(theme.palette, skyTime, theme.step, theme.fade)).multiplyScalar(0.25);
         else scene.fog.color.setHSL(((shift + 180) % 360) / 360, 0.35, 0.16);
       }
     }
@@ -626,7 +632,7 @@ export function buildBackdrop(size, audio) {
   const setMusic = (on) => { musicOn = !!on; };
   setMusic(Settings.get('music', true));
   /** Turns the special day / school holiday colours on or off (the "Holiday colours" toggle). */
-  const setSeasonal = (on) => { theme = on ? themeFor(new Date(), seasonOverride()) : null; paintSky(shift); tex.needsUpdate = true; };
+  const setSeasonal = (on) => { showChristmas(on); theme = on ? themeFor(new Date(), seasonOverride()) : null; paintSky(shift); tex.needsUpdate = true; };
 
-  return { scene, camera, update, dispose, setProps, setBlack, setMusic, setSeasonal, theme: () => theme, shootingStars: shooting.stars };
+  return { scene, camera, update, dispose, setProps, setBlack, setMusic, setSeasonal, christmas, theme: () => theme, shootingStars: shooting.stars };
 }
