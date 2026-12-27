@@ -15,9 +15,11 @@ const { createTailscale, PVP_PUBLIC_PORT } = createRequire(import.meta.url)('./t
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPDATE_CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
 
-// A second launch just brings the existing window forward instead of opening
-// a second copy of the whole arcade.
-if (!app.requestSingleInstanceLock()) app.quit();
+// Only one arcade is open at a time: 100 and 200 Mimi Games share a data folder, and so this lock, and 1000 Mimi Games asks for it
+// too. If one is open already, that window comes forward and this launch ends here. exit, not quit: quitting this early would still
+// start the window and the host server on the way out, and leave that server running with nothing to close it.
+const onlyArcade = app.requestSingleInstanceLock();
+if (!onlyArcade) app.exit(0);
 
 // Windows needs this to show notifications (bug reports) under the app's own name.
 app.setAppUserModelId('au.com.feesynergy.mimigames');
@@ -256,6 +258,7 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
+  if (!onlyArcade) return;
   setUpOtherApp();
   createWindow();
   setUpHost();

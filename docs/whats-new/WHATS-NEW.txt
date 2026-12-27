@@ -5,6 +5,12 @@ Newest update first. Every update is also in its own file in the "updates"
 folder. Each one is released to the website and the Windows app together
 (the app updates itself the next time you open it).
 
+v1.0.79  -  28 Dec 2026
+Only one arcade open at a time
+------------------------------
+In the Windows app, if you open 100 Mimi Games while 200 or 1000 Mimi Games is open, the open one comes to the front instead.
+It now does that without leaving a hidden helper program running in the background.
+
 v1.0.78  -  24 Dec 2026
 Merry Christmas! Trees, snow and fairy lights
 ---------------------------------------------
