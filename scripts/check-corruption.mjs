@@ -5,14 +5,16 @@
  *   node scripts/check-corruption.mjs
  */
 import { CorruptionEngine, EFFECTS, glitchText } from '../src/engine/CorruptionEngine.js';
-import { CATALOG } from '../src/games/catalog.js';
+import { CATALOG, TARGET } from '../src/games/catalog.js';
 import { seeded } from '../src/engine/utils.js';
 
 let failed = 0;
 const check = (c, m, d = '') => { if (!c) failed++; console.log((c ? '\x1b[32mok\x1b[0m   ' : '\x1b[31mFAIL\x1b[0m ') + m + (d ? ' ' + d : '')); };
 
 const e = CATALOG.find((x) => x.id === 'corruption');
-check(e && e.sandbox === true && e.n === 101, 'corruption: is a sandbox bonus game after the 100');
+const N = CATALOG.length;   // the same check runs in every size of arcade
+const HERE = CATALOG.indexOf(e);
+check(e && e.sandbox === true && e.n > Math.min(TARGET, 200), 'corruption: is a sandbox bonus game, numbered after the others');
 
 const logs = [];
 const eng = new CorruptionEngine({ rng: seeded(5), onLog: (l) => logs.push(l) });
@@ -20,10 +22,10 @@ eng.setTiles(CATALOG.map((c) => ({ id: c.id, name: c.name, blurb: c.blurb, tag: 
 const DT = 1 / 60;
 const step = (n = 1) => { for (let i = 0; i < n; i++) eng.update(DT); };
 
-check(eng.tiles.length === 101, 'engine: a tile for every game (101)');
+check(eng.tiles.length === N, `engine: a tile for every game (${N})`);
 check(eng.tiles.every((t) => t.cur === 0) && eng.stats().broken === 0, 'engine: it starts clean');
 check(eng.tiles[0].name === 'Cube Dodger' && eng.tiles[0].num === '#001' && eng.tiles[0].blurb === CATALOG[0].blurb, 'engine: tiles carry the real number, name and blurb');
-check(eng.tiles[100].name === 'Corruption', 'engine: ...including the bonus game itself, last');
+check(eng.tiles[HERE].name === 'Corruption', 'engine: ...including the bonus game itself');
 
 // poking a tile
 const t = eng.tiles[7];
@@ -47,7 +49,7 @@ eng.act('tool-corrupt'); eng.repairAll();
 eng.act('random'); check(eng.tiles.filter((x) => x.goal === 1).length === 1, 'engine: "random" breaks exactly one tile');
 eng.act('burst'); check(eng.tiles.filter((x) => x.goal === 1).length === 9, 'engine: "burst" breaks eight more');
 eng.act('all'); step(150);
-check(eng.stats().broken === 101 && eng.stats().avg > 0.95, 'engine: "all" breaks the whole copy');
+check(eng.stats().broken === N && eng.stats().avg > 0.95, 'engine: "all" breaks the whole copy');
 eng.act('repair'); step(120);
 check(eng.stats().broken === 0 && eng.level === 0, 'engine: "repair" restores everything');
 check(eng.act('nonsense') === false, 'engine: an unknown action is refused');
@@ -55,9 +57,9 @@ check(eng.act('nonsense') === false, 'engine: an unknown action is refused');
 // the level slider
 eng.act('level', 0.5); step(150);
 const half = eng.stats().broken;
-check(half >= 38 && half <= 66, 'engine: the level slider at 50% breaks about half', String(half));
+check(half >= N * 0.38 && half <= N * 0.66, 'engine: the level slider at 50% breaks about half', String(half));
 eng.act('level', 1); step(150);
-check(eng.stats().broken === 101, 'engine: ...and 100% breaks everything');
+check(eng.stats().broken === N, 'engine: ...and 100% breaks everything');
 eng.act('level', 0); step(150);
 check(eng.stats().broken === 0, 'engine: ...and 0% lets it heal');
 eng.act('level', 0.5); step(100);
@@ -123,12 +125,45 @@ pe.repairAll();
 for (let i = 0; i < 120; i++) pe.update(DT);
 check(fresh.kids['.name'].textContent === 'Cube Dodger' && fresh.kids['.blurb'].textContent === 'Sprint.' && fresh.style.background === '', 'page: healing puts the text and colours back exactly');
 
+// the logo and the search box
+{
+  const node = (v) => ({ nodeValue: v });
+  const word = (v) => { const n = node(v); return { style: {}, n, offsetWidth: v.length * 30, get textContent() { return n.nodeValue; } }; };
+  const words = [word('100'), word('Mimi'), word('Games')]; const tagline = node('100 games'); const box = { placeholder: 'Search the games' };
+  const nodes = [...words.map((w) => w.n), tagline];
+  const menuHead = { querySelector: () => box, querySelectorAll: () => words };
+  let tiles = [mkEl({ id: 'a', num: '#001', name: 'Cube Dodger', blurb: 'Sprint.', tag: 'reflex' })];
+  const d2 = { querySelectorAll: () => tiles, querySelector: (q) => (q === '.menu-head' ? menuHead : null), getElementById: () => null, body: { appendChild() {} },
+    createTreeWalker: () => { let i = 0; return { nextNode: () => nodes[i++] ?? null }; }, createElement: () => ({ getContext: () => ({ measureText: (t) => ({ width: [...t].length * 80 }) }) }),
+    defaultView: { getComputedStyle: () => ({ fontSize: '50px', fontStyle: 'normal', fontWeight: '800', fontFamily: 'Arial' }) } };
+  const le = new CorruptionEngine({ doc: d2, rng: seeded(4) });
+  const run = (n) => { for (let i = 0; i < n; i++) le.update(DT); };
+  const logo = () => words.map((w) => w.n.nodeValue).join(' ');
+  run(40); le.act('all'); run(120);
+  check(logo() !== '100 Mimi Games' && box.placeholder !== 'Search the games', 'logo: it scrambles with the page');
+  check(words.every((w) => w.style.width === `${(w.offsetWidth / 50).toFixed(3)}em` && /em$/.test(w.style.letterSpacing)), 'logo: ...but every word keeps its real length, so it does not get shorter');
+  tiles = [tiles[0], mkEl({ id: 'b', num: '#002', name: 'Sky Hoops', blurb: 'Fly.', tag: 'flight' })]; run(60);
+  le.setEffect('scramble', false); run(30);
+  check(logo() === '100 Mimi Games' && tagline.nodeValue === '100 games' && box.placeholder === 'Search the games', 'logo: switching "Scramble names" off puts the real texts back, even after the page redrew its tiles', logo());
+  check(words.every((w) => !w.style.width && !w.style.letterSpacing), 'logo: ...and lets go of the lengths');
+  le.setEffect('scramble', true); run(30); check(logo() !== '100 Mimi Games', 'logo: switching it on scrambles again');
+  le.repairAll(); run(200);
+  check(logo() === '100 Mimi Games' && words.every((w) => !w.style.color), 'logo: healing brings back the real logo and its colours');
+}
+
 // the bonus game around the copy: what it forwards, and what it refuses to
 const { boot, check: gcheck } = await import('./lib/game-harness.mjs');
 const { default: Corruption, SNIPPETS, copyUrl } = await import('../src/games/corruption.js');
 const { game: g, result } = await boot('corruption');
 const sent = [];
+const says = [];
 g.toCopy = (m) => sent.push(m);
+g.say = (text) => says.push(text);
+g.copyReady = false; g.act('crash');
+check(sent.length === 0 && /not running yet/.test(says.at(-1)), 'game: "Crash it" says so when there is no copy to crash, instead of doing nothing');
+g.copyReady = true; g.act('crash');
+check(sent.length === 1 && sent[0].name === 'crash', 'game: ...and crashes it when there is one');
+sent.length = 0;
 g.reloadCopy = () => sent.push({ t: 'RELOAD' });
 check(g instanceof Corruption && !result.ended, 'game: it starts, and is a sandbox that never ends by itself');
 g.fromRemote({ t: 'cmd', name: 'burst' });
@@ -142,6 +177,17 @@ g.fromRemote({ t: 'reload' });
 check(sent.at(-1).t === 'RELOAD', 'game: a remote reboot reboots the copy');
 check(copyUrl({ protocol: 'https:', origin: 'https://example.com', pathname: '/' }) === 'https://example.com/?corruptcopy=1', 'game: the copy is this same page, asked to be a copy');
 check(copyUrl({ protocol: 'file:', origin: 'null', pathname: '/x' }) === null && copyUrl({ protocol: 'file:' }, 1864) === 'http://localhost:1864/?corruptcopy=1', 'game: in the desktop app\'s file window the copy uses the server inside the app (or says it cannot)');
+{
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/games/corruption.js', import.meta.url), 'utf8');
+  const allow = src.match(/setAttribute\('allow', '([^']+)'\)/)?.[1] ?? '';
+  check(allow.split(';').every((x) => x.trim().endsWith(' *')) && /gamepad/.test(allow), 'game: what the copy may use is allowed for a page without an address (Firefox needs the star)', allow);
+  const { Input } = await import('../src/engine/Input.js');
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => { throw new Error('SecurityError'); } });
+  let pad = 'threw'; try { pad = Input.prototype._pad.call({ gamepadIndex: 0 }); } catch { /* reported below */ }
+  check(pad === null, 'game: a page that may not read controllers simply has none');
+  delete navigator.getGamepads;
+}
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const parses = (code) => { try { new AsyncFunction('engine', 'arcade', 'menu', `return (${code}\n)`); return true; } catch { try { new AsyncFunction('engine', 'arcade', 'menu', code); return true; } catch { return false; } } };
 check(SNIPPETS.length >= 8 && SNIPPETS.every((s) => parses(s.code)), 'game: every example in the code box is valid code');

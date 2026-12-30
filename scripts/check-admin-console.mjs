@@ -16,11 +16,12 @@ const Rocoins = {
 const tools = { give: (n) => { if (!unlocked) return null; bal += n; earned += n; return bal; }, setInfinite: (on) => { inf = on; } };
 const games = [{ id: 'cube-dodger', name: 'Cube Dodger' }, { id: 'tetra-drop', name: 'Tetra Drop' }, { id: 'kart-racer', name: 'Island Kart Rush' }];
 const env = {
-  Rocoins, tools, games, go: (h) => { gone = h; }, info: () => 'INFO', season: (v) => { seasoned = v; }, refresh: () => { refreshed++; },
+  Rocoins, tools, games, christmas: () => xmas, go: (h) => { gone = h; }, info: () => 'INFO', season: (v) => { seasoned = v; }, refresh: () => { refreshed++; },
   lock: () => { locked++; }, clear: () => { cleared++; },
   hub: { url: () => hub, set: (u) => { hub = u || 'https://default.example.com'; }, ping: async () => ({ ok: true, text: 'pong' }) },
 };
 // fakes for the newer commands
+let xmas = false;
 let crazied = [], setting = null, sets = [], scoreStore = { 'tetra-drop': 120, 'cube-dodger': 9 }, cleared2 = [], reportsOpened = 0, backedUp = 0, restored = 0, reloaded = 0, fs = 0, resetS = 0, signedOut = 0, user = 'Jack', ran = null;
 const powerList = [{ id: 'slowmo', name: 'Slow-mo', cost: 15 }, { id: 'confetti', name: 'Confetti', cost: 5 }];
 Object.assign(env, {
@@ -72,6 +73,11 @@ r = await run('home'); ok(r.ok && gone === '', 'home goes back to the menu');
 
 r = await run('season holidays'); ok(r.ok && seasoned === 'holidays', 'season holidays');
 r = await run('season auto'); ok(r.ok && seasoned === 'auto', 'season auto');
+r = await run('season off'); ok(r.ok && seasoned === 'off', 'season off, on an ordinary day');
+xmas = true; seasoned = null;
+r = await run('season off'); ok(!r.ok && seasoned === null && /until 6 January/.test(r.text), 'at Christmas it cannot be turned off');
+r = await run('season holidays'); ok(r.ok && seasoned === 'holidays', '...but the holiday colours can go on top');
+xmas = false;
 r = await run('season purple'); ok(!r.ok, 'a wrong season value is refused');
 
 r = await run('info'); ok(r.ok && r.text === 'INFO', 'info');
@@ -97,6 +103,7 @@ r = await run('power'); ok(!r.ok, 'power needs an id');
 r = await run('setting'); ok(r.ok && /music: on/.test(r.text) && /props: off/.test(r.text), 'setting lists them');
 r = await run('setting music off'); ok(r.ok && sets.at(-1)?.join() === 'music,false', 'setting music off');
 r = await run('setting MUSIC On'); ok(r.ok && sets.at(-1)?.join() === 'music,true', '...names and values ignore capitals');
+xmas = true; { const n = sets.length; r = await run('setting seasonal off'); ok(!r.ok && sets.length === n && /until 6 January/.test(r.text), 'setting seasonal off is refused at Christmas'); } xmas = false;
 r = await run('setting colour on'); ok(!r.ok, 'an unknown setting is refused');
 r = await run('setting music maybe'); ok(!r.ok && sets.length === 2, 'a setting needs on or off');
 r = await run('scores'); ok(r.ok && /2 best scores/.test(r.text) && /tetra-drop 120/.test(r.text), 'scores lists them');

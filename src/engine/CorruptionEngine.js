@@ -60,6 +60,7 @@ export class CorruptionEngine {
     this._clock = { text: 0, scan: 0, cols: 0, spread: 0 };
     this.headShown = 'clean';
     this.headText = [];
+    this.title = [];           // the logo's words, and how long each one really is
     this.bars = [];
   }
 
@@ -126,17 +127,22 @@ export class CorruptionEngine {
 
   head() {
     const doc = this.doc;
+    // While it is scrambled, the page does not show the real texts: keep the ones we have (this runs again whenever the page redraws its tiles).
+    const bad = this.headShown === 'bad';
+    const known = new Map(bad ? this.headText.map((h) => [h.node, h.orig]) : []);
     this.headText = [];
     const head = doc?.querySelector('.menu-head');
     if (!head || typeof doc.createTreeWalker !== 'function') return;
     const walker = doc.createTreeWalker(head, 4);   // 4 = text nodes
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (n.nodeValue.trim()) this.headText.push({ node: n, orig: n.nodeValue });
+      const orig = known.get(n) ?? n.nodeValue;
+      if (orig.trim()) this.headText.push({ node: n, orig });
     }
-    this.searchBox = head.querySelector('input');
-    this.searchOrig = this.searchBox?.placeholder ?? '';
-    this.titleSpans = [...head.querySelectorAll('h1 span')];
-    this.headShown = 'clean';
+    const box = head.querySelector('input');
+    if (!bad || box !== this.searchBox) this.searchOrig = box?.placeholder ?? '';
+    this.searchBox = box;
+    const held = new Map(this.title.map((w) => [w.el, w]));
+    this.title = [...head.querySelectorAll('h1 span')].map((el) => held.get(el) ?? { el, em: 0, font: '' });
   }
 
   // ------------------------------------------------------------ corruption
@@ -384,20 +390,46 @@ export class CorruptionEngine {
 
   corruptHead(avg) {
     if (!this.headText.length) return;
-    if (avg < 0.03) {
-      if (this.headShown === 'clean') return;
+    if (avg >= 0.03 && this.fx.scramble) {
+      if (this.headShown === 'clean') { this.headShown = 'bad'; this.holdTitle(); }
+      for (const h of this.headText) h.node.nodeValue = glitchText(h.orig, avg * 0.8, this.rng);
+      if (this.searchBox) this.searchBox.placeholder = glitchText(this.searchOrig, avg * 0.8, this.rng);
+      this.fitTitle();
+    } else if (this.headShown === 'bad') {   // healed, or "Scramble names" was switched off
       this.headShown = 'clean';
       for (const h of this.headText) h.node.nodeValue = h.orig;
       if (this.searchBox) this.searchBox.placeholder = this.searchOrig;
-      for (const s of this.titleSpans) s.style.color = '';
-      return;
+      for (const { el } of this.title) { el.style.display = ''; el.style.width = ''; el.style.whiteSpace = ''; el.style.letterSpacing = ''; }
     }
-    this.headShown = 'bad';
-    if (this.fx.scramble) {
-      for (const h of this.headText) h.node.nodeValue = glitchText(h.orig, avg * 0.8, this.rng);
-      if (this.searchBox) this.searchBox.placeholder = glitchText(this.searchOrig, avg * 0.8, this.rng);
+    const colourful = this.fx.colours && avg > 0.3;
+    if (colourful || this.headColoured) for (const { el } of this.title) el.style.color = colourful && this.rng() < avg * 0.5 ? GLITCH[this.randInt(0, GLITCH.length - 1)] : '';
+    this.headColoured = colourful;
+  }
+
+  /** Scrambled letters are thinner or wider than the real ones, which made the logo jump shorter and longer: its words keep their real length. */
+  holdTitle() {
+    const view = this.doc?.defaultView;
+    if (!view) return;
+    for (const w of this.title) {
+      const cs = view.getComputedStyle(w.el);
+      const size = parseFloat(cs.fontSize) || 16;
+      w.em = w.el.offsetWidth / size;   // in letter heights, so it still fits after the window changes size
+      w.font = `${cs.fontStyle} ${cs.fontWeight} 100px ${cs.fontFamily}`;
+      w.el.style.display = 'inline-block'; w.el.style.whiteSpace = 'nowrap'; w.el.style.width = `${w.em.toFixed(3)}em`;
     }
-    if (this.fx.colours && avg > 0.3) for (const s of this.titleSpans) s.style.color = this.rng() < avg * 0.5 ? GLITCH[this.randInt(0, GLITCH.length - 1)] : '';
+  }
+
+  /** Spreads or squeezes the scrambled letters until each word is as long as it was. */
+  fitTitle() {
+    this.ruler ??= this.doc?.createElement?.('canvas')?.getContext?.('2d') ?? null;
+    if (!this.ruler) return;
+    for (const w of this.title) {
+      if (!w.em) continue;
+      const text = w.el.textContent;
+      const letters = [...text].filter((ch) => !ZALGO.includes(ch)).length || 1;
+      this.ruler.font = w.font;
+      w.el.style.letterSpacing = `${((w.em - this.ruler.measureText(text).width / 100) / letters).toFixed(3)}em`;
+    }
   }
 
   /** The page itself: it shakes, the picture shifts colour, and bars tear across it. */

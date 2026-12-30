@@ -1,4 +1,4 @@
-import { eventLabel, seasonOverride } from '../engine/Seasons.js';
+import { eventLabel, seasonOverride, holidayColoursOn } from '../engine/Seasons.js';
 import { Settings } from '../engine/Settings.js';
 
 /**
@@ -11,7 +11,7 @@ export function mountEventCounter() {
   el.hidden = true;
   document.body.appendChild(el);
   const refresh = () => {
-    const text = Settings.get('seasonal', true) ? eventLabel(new Date(), seasonOverride()) : null;
+    const text = holidayColoursOn(Settings.get('seasonal', true)) ? eventLabel(new Date(), seasonOverride()) : null;
     el.hidden = !text;
     if (text) el.textContent = text;
   };

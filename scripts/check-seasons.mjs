@@ -1,5 +1,5 @@
 /** School holidays and their random menu colours.   node scripts/check-seasons.mjs */
-import { isSchoolHoliday, holidayDaysLeft, eventLabel, themeFor, randomPalette, flashColour, ARCADE_COLOURS, SCHOOL_HOLIDAYS } from '../src/engine/Seasons.js';
+import { isSchoolHoliday, holidayDaysLeft, eventLabel, themeFor, randomPalette, flashColour, ARCADE_COLOURS, SCHOOL_HOLIDAYS, isChristmas, holidayColoursOn } from '../src/engine/Seasons.js';
 
 let failed = 0;
 const ok = (c, m) => { if (!c) { failed++; console.log(`\x1b[31mFAIL\x1b[0m ${m}`); } else console.log(`\x1b[32mok\x1b[0m   ${m}`); };
@@ -15,6 +15,10 @@ ok(themeFor(d(2026, 11, 30)) === null && themeFor(d(2027, 1, 7))?.id === 'holida
 ok(themeFor(d(2026, 8, 12), 'christmas')?.id === 'christmas' && themeFor(d(2026, 12, 25), 'off') === null, '?season=christmas previews it and ?season=off hides it');
 ok(themeFor(d(2026, 12, 25)).step >= 2, 'the Christmas sky changes slowly instead of flashing');
 ok(themeFor(d(2026, 9, 26), 'off') === null && themeFor(d(2026, 8, 12), 'holidays')?.id === 'holidays', 'the ?season= override forces or switches off the holiday colours');
+ok([d(2026, 12, 1), d(2026, 12, 25), d(2027, 1, 6)].every((x) => holidayColoursOn(false, x, null) === true), 'at Christmas the holiday colours stay on, even when they are switched off');
+ok(!holidayColoursOn(false, d(2026, 11, 30), null) && !holidayColoursOn(false, d(2027, 1, 7), null) && holidayColoursOn(true, d(2027, 1, 7), null), '...and from 7 January the switch works again');
+ok(themeFor(d(2026, 12, 25), 'holidays')?.id === 'holidays' && isChristmas(d(2026, 12, 25), 'holidays') && !isChristmas(d(2026, 8, 12), 'holidays'), '"season holidays" at Christmas flashes the sky but leaves the trees up');
+ok(!isChristmas(d(2026, 12, 25), 'off') && !holidayColoursOn(false, d(2026, 12, 25), 'off'), 'the checks can still see an ordinary day with ?season=off');
 for (const r of SCHOOL_HOLIDAYS) ok(r[0] <= r[1] && /^\d{4}-\d\d-\d\d$/.test(r[0]) && /^\d{4}-\d\d-\d\d$/.test(r[1]), `holiday range ${r[0]}..${r[1]} is well formed`);
 ok(SCHOOL_HOLIDAYS.every((r, i) => i === 0 || r[0] > SCHOOL_HOLIDAYS[i - 1][1]), 'holiday ranges do not overlap');
 const orders = new Set();

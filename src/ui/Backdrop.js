@@ -4,7 +4,7 @@ import { buildFlock } from './flyers.js';
 import { Settings } from '../engine/Settings.js';
 import { buildChristmas, isChristmas } from './Christmas.js';
 import { ChristmasTune, CAT_PHRASE } from '../engine/ChristmasTune.js';
-import { themeFor, seasonOverride, flashColour } from '../engine/Seasons.js';
+import { themeFor, seasonOverride, flashColour, holidayColoursOn } from '../engine/Seasons.js';
 
 const GRAD_H = 256;
 const STOPS = 12;
@@ -254,7 +254,7 @@ export function buildBackdrop(size, audio) {
   canvas.width = 2;
   canvas.height = GRAD_H;
   const ctx = canvas.getContext('2d');
-  let theme = Settings.get('seasonal', true) ? themeFor(new Date(), seasonOverride()) : null;
+  let theme = holidayColoursOn(Settings.get('seasonal', true)) ? themeFor(new Date(), seasonOverride()) : null;
   let skyTime = 0;   // seconds the menu has been open, for the flashing holiday colours
   const paintSky = (shift) => (theme ? paintTheme(ctx, theme, skyTime) : paintRainbow(ctx, shift));
   paintSky(0);
@@ -269,8 +269,8 @@ export function buildBackdrop(size, audio) {
   const camera = new THREE.PerspectiveCamera(55, size.w / size.h, 0.1, 300);
   camera.position.set(0, 2, 26);
   const christmas = buildChristmas(scene, camera);
-  const showChristmas = (on) => christmas.setVisible(on && isChristmas(new Date(), seasonOverride()));
-  showChristmas(Settings.get('seasonal', true));
+  const showChristmas = () => christmas.setVisible(isChristmas(new Date(), seasonOverride()));   // whatever "Holiday colours" says: it cannot be turned off
+  showChristmas();
 
   // Every prop hangs off this group: one flag hides the lot and leaves the sky.
   const props = new THREE.Group();
@@ -642,7 +642,7 @@ export function buildBackdrop(size, audio) {
   const setMusic = (on) => { musicOn = !!on; };
   setMusic(Settings.get('music', true));
   /** Turns the special day / school holiday colours on or off (the "Holiday colours" toggle). */
-  const setSeasonal = (on) => { showChristmas(on); theme = on ? themeFor(new Date(), seasonOverride()) : null; paintSky(shift); tex.needsUpdate = true; };
+  const setSeasonal = (on) => { showChristmas(); theme = holidayColoursOn(on) ? themeFor(new Date(), seasonOverride()) : null; paintSky(shift); tex.needsUpdate = true; };
 
   return { scene, camera, update, dispose, setProps, setBlack, setMusic, setSeasonal, christmas, bells, theme: () => theme, shootingStars: shooting.stars };
 }

@@ -10,6 +10,7 @@ import { CATALOG } from '../games/catalog.js';
 import { LINKED } from '../engine/LinkedGames.js';
 import { controlsOn, parental } from '../engine/ParentalState.js';
 import { makeCommands, SETTING_NAMES } from '../engine/AdminCommands.js';
+import { isChristmas, holidayColoursOn, seasonOverride } from '../engine/Seasons.js';
 
 /**
  * The admin console: a password-gated window with commands (give Rocoins, infinite Rocoins, open any game, change the
@@ -138,7 +139,7 @@ export function openAdminConsole() {
       return { ok: r.ok, text: r.msg };
     },
     settings: {
-      list: () => SETTING_NAMES.map((name) => ({ name, on: Settings.get(SETTING_KEYS[name][0], SETTING_KEYS[name][1]) === true })),
+      list: () => SETTING_NAMES.map((name) => ({ name, on: name === 'seasonal' ? holidayColoursOn(Settings.get('seasonal', true)) : Settings.get(SETTING_KEYS[name][0], SETTING_KEYS[name][1]) === true })),
       set: (name, on) => { Settings.set(SETTING_KEYS[name][0], on); setTimeout(() => location.reload(), 400); },
     },
     resetSettings: () => { try { localStorage.removeItem('mg.settings.v1'); } catch { /* blocked */ } setTimeout(() => location.reload(), 400); },
@@ -150,6 +151,7 @@ export function openAdminConsole() {
       },
     },
     account: { name: () => Account.name(), signOut: () => Account.signOut() },
+    christmas: () => isChristmas(new Date(), seasonOverride()),
     crazy: (want) => {
       const c = getContext();
       if (!c.engine) return { ok: false, text: 'The game is not ready yet.' };

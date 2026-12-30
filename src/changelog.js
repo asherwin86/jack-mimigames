@@ -2,6 +2,14 @@
  *  menu, under the trailer. Keep entries brief; this isn't a commit log. */
 export const CHANGELOG = [
   {
+    title: 'Corruption works in Firefox, and its logo behaves',
+    detail: 'In Firefox the copy of the arcade next to the Corruption panel stayed black, because the browser would not let it look for a controller. It shows up now. The panel also tells you while the copy is starting, and Crash it says so if there is nothing to crash yet. The logo keeps its length while Scramble names is on, and switching that off really puts the names back.',
+  },
+  {
+    title: 'Christmas cannot be turned off',
+    detail: 'It is Christmas! The trees, the snow, the fairy lights and the bells now stay on until 6 January, whatever the Holiday colours switch says. After that the switch works like before.',
+  },
+  {
     title: 'Buy powers from the menu',
     detail: 'The powers shop now works on the menu too. Before, every power there was greyed out until you were in a game, even with infinite Rocoins. Buy one on the menu and it switches itself on when you play your next game. If that game cannot use it, it stays saved for another one. Press Cancel to get your Rocoins back.',
   },
@@ -15,7 +23,7 @@ export const CHANGELOG = [
   },
   {
     title: 'Merry Christmas! Trees, snow and fairy lights',
-    detail: 'The menu is dressed for Christmas: a decorated tree with twinkling lights and presents in each bottom corner, falling snow and a string of fairy lights along the top. The sky drifts slowly through red, green and gold. It stays until 6 January. To turn it off, press Settings and then Holiday colours.',
+    detail: 'The menu is dressed for Christmas: a decorated tree with twinkling lights and presents in each bottom corner, falling snow and a string of fairy lights along the top. The sky drifts slowly through red, green and gold. It stays until 6 January.',
   },
   {
     title: 'Corruption: a real copy of the arcade, live code and a remote control',

@@ -6,18 +6,21 @@ import { desktopHost } from '../engine/Host.js';
 import { openBugReport } from './BugReportDialog.js';
 import { OTHER_ARCADE, switchToOtherArcade, switchUsesApp, chooseOtherAppLocation } from '../engine/OtherArcade.js';
 import { LINKED, openLinked } from '../engine/LinkedGames.js';
-import { openParentalPanel } from './Parental.js';
+import { openParentalPanel, notify } from './Parental.js';
 import { controlsOn, isBlocked, keepInside, timeLeftText } from '../engine/ParentalState.js';
 import { CATALOG, ALL_TAGS, TARGET } from '../games/catalog.js';
 import { isImplemented } from '../games/index.js';
 import { Scores } from '../engine/Storage.js';
 import { Settings } from '../engine/Settings.js';
-import { themeFor, seasonOverride } from '../engine/Seasons.js';
+import { themeFor, seasonOverride, isChristmas, holidayColoursOn, CHRISTMAS_STAYS } from '../engine/Seasons.js';
 import { Account } from '../engine/Account.js';
 import { openAccountDialog } from './AccountDialog.js';
 import { openAdminConsole } from './AdminConsole.js';
 import { findGames, didYouMean, surprise } from '../engine/GameFinder.js';
 import { CHANGELOG } from '../changelog.js';
+
+/** While it is, the Christmas look cannot be switched off. */
+const itIsChristmas = () => isChristmas(new Date(), seasonOverride());
 
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -51,7 +54,7 @@ export class Menu {
       <div class="menu${prefClasses}">
         <div class="menu-head">
           <h1><span class="red">100</span> <span class="blue">Mimi</span> <span class="red">Games</span></h1>
-          <p>${this._tagline(Settings.get('seasonal', true))}</p>
+          <p>${this._tagline(holidayColoursOn(Settings.get('seasonal', true)))}</p>
 
           <div class="showcase">
             <video class="trailer" controls preload="metadata" poster="trailer-poster.jpg">
@@ -99,8 +102,8 @@ export class Menu {
               <button class="toggle" data-setting="bgBlack" data-default="0" aria-pressed="${Settings.get('bgBlack', false)}">
                 <span class="dot"></span>Black sky
               </button>
-              <button class="toggle" data-setting="seasonal" data-default="1" aria-pressed="${Settings.get('seasonal', true)}">
-                <span class="dot"></span>Holiday colours
+              <button class="toggle" data-setting="seasonal" data-default="1" aria-pressed="${holidayColoursOn(Settings.get('seasonal', true))}">
+                <span class="dot"></span>Holiday colours${itIsChristmas() ? ': on for Christmas' : ''}
               </button>
               <button class="toggle" data-setting="noSpin" data-default="0" aria-pressed="${prefs['no-spin']}">
                 <span class="dot"></span>Stop spinning
@@ -175,6 +178,7 @@ export class Menu {
       const btn = e.target.closest('.toggle');
       if (!btn) return;
       const key = btn.dataset.setting;
+      if (key === 'seasonal' && itIsChristmas()) { notify(CHRISTMAS_STAYS); return; }   // the owner's rule: no escaping Christmas
       const on = Settings.toggle(key, btn.dataset.default === '1');
       btn.setAttribute('aria-pressed', String(on));
       this._applyToggle(key, on);
@@ -218,7 +222,7 @@ export class Menu {
     if (!menuEl) return;
     menuEl.classList.toggle('keep-inside', keepInside());
     const p = this.root.querySelector('.menu-head > p');
-    if (p) p.innerHTML = this._tagline(Settings.get('seasonal', true));
+    if (p) p.innerHTML = this._tagline(holidayColoursOn(Settings.get('seasonal', true)));
     if (full && this.$grid) this.render();
   }
 

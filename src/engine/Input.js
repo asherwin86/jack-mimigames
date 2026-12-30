@@ -107,7 +107,10 @@ export class Input {
 
   /** The connected gamepad, re-read live: some browsers hand back a stale
    *  snapshot if you hold onto the object across frames. */
-  _pad() { return navigator.getGamepads?.()?.[this.gamepadIndex] ?? null; }
+  _pad() {
+    // A framed page may be refused controllers (Firefox throws, on every frame): then there simply is none.
+    try { return navigator.getGamepads?.()?.[this.gamepadIndex] ?? null; } catch { return null; }
+  }
 
   /** Raw stick/trigger axis, dead-zoned. Standard mapping: 0/1 are the left
    *  stick's x/y, 2/3 the right stick's. */

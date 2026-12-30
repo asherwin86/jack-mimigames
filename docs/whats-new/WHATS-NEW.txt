@@ -5,6 +5,19 @@ Newest update first. Every update is also in its own file in the "updates"
 folder. Each one is released to the website and the Windows app together
 (the app updates itself the next time you open it).
 
+v1.0.82  -  30 Dec 2026
+Corruption works in Firefox, and its logo behaves
+-------------------------------------------------
+In Firefox the copy of the arcade next to the Corruption panel stayed black, because the browser would not let it look for a controller.
+It shows up now.
+The panel also tells you while the copy is starting, and "Crash it" says so if there is nothing to crash yet.
+The logo keeps its length while "Scramble names" is on, and switching that off really puts the names back.
+
+Christmas cannot be turned off
+------------------------------
+It is Christmas! The trees, the snow, the fairy lights and the bells now stay on until 6 January, whatever the Holiday colours switch says.
+After that the switch works like before.
+
 v1.0.81  -  30 Dec 2026
 Buy powers from the menu
 ------------------------

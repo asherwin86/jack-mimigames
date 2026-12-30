@@ -5,8 +5,8 @@ export { isChristmas };
 
 /**
  * The Christmas theme for the menu background: a decorated tree with presents in each bottom corner, falling snow, and (through
- * the body class "xmas") a string of fairy lights along the top of the menu. It shows from 1 December to 6 January and goes with
- * the "Holiday colours" toggle. Add ?season=christmas to the address to see it any day, or ?season=off to hide it.
+ * the body class "xmas") a string of fairy lights along the top of the menu. It shows from 1 December to 6 January and cannot be
+ * turned off: it is Christmas. Add ?season=christmas to the address to see it any day, or ?season=off to hide it.
  *
  * Everything hangs off the camera, so it stays in its corner whatever the background behind it is doing.
  */

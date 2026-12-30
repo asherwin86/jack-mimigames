@@ -98,10 +98,34 @@ function precacheList() {
   };
 }
 
+/**
+ * The dev server only: Corruption's sealed copy of the arcade has no address of its own (browsers call its origin "null"), and Vite
+ * only hands its files to pages from this computer, so the copy stayed black. This lets the copy load them, but only while one of
+ * our own pages has a copy open: the browser says which page asked for the copy, and another site cannot fake that.
+ */
+function sealedCopy() {
+  const OPEN = 10 * 60 * 1000;
+  let until = 0;
+  return {
+    name: 'sealed-copy',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const now = Date.now();
+        if (/[?&]corruptcopy=1(&|$)/.test(req.url || '')) {
+          try { if (new URL(req.headers.referer).host === req.headers.host) until = now + OPEN; } catch { /* nobody we know asked for it */ }
+        }
+        if (req.headers.origin === 'null' && now < until) { until = now + OPEN; res.setHeader('Access-Control-Allow-Origin', '*'); }
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
   define: { __BUILD__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ')) },
-  plugins: [seo(), unityGames(), precacheList()],
+  plugins: [sealedCopy(), seo(), unityGames(), precacheList()],
   // host: true binds every interface, so the LAN URL works from a phone
   // or another machine, not just localhost.
   server: { open: true, host: true },

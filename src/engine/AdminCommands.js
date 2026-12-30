@@ -8,8 +8,10 @@
  *     powers(): [{id,name,cost}], runPower(id): Promise<{ok,text}>,
  *     settings: { list(): [{name,on}], set(name, on) }  (name is one of SETTING_NAMES),
  *     scores: { all(): {gameId: score}, clear(gameIdOrNull) }, resetSettings(),
- *     account: { name(), signOut() }, crazy(on|off|undefined): { ok, text } }
+ *     account: { name(), signOut() }, crazy(on|off|undefined): { ok, text }, christmas(): is it Christmas (then its look stays on)? }
  */
+import { CHRISTMAS_STAYS } from './Seasons.js';
+
 const num = (v) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? n : NaN; };
 const ok = (text) => ({ ok: true, text });
 const bad = (text) => ({ ok: false, text });
@@ -129,6 +131,7 @@ export function makeCommands(env) {
         if (!SETTING_NAMES.includes(n)) return bad(`No setting called "${name}". Choices: ${SETTING_NAMES.join(', ')}`);
         const x = String(v || '').toLowerCase();
         if (!['on', 'off'].includes(x)) return bad(`Use: setting ${n} on  or  setting ${n} off`);
+        if (n === 'seasonal' && x === 'off' && env.christmas()) return bad(CHRISTMAS_STAYS);
         env.settings.set(n, x === 'on');
         return ok(`${n} is now ${x}. Reloading…`);
       },
@@ -172,6 +175,7 @@ export function makeCommands(env) {
       run: ([v]) => {
         const x = String(v || '').toLowerCase();
         if (!['holidays', 'off', 'auto'].includes(x)) return bad('Use: season holidays  or  season off  or  season auto');
+        if (x === 'off' && env.christmas()) return bad(CHRISTMAS_STAYS);
         env.season(x);
         return ok('Reloading with that setting…');
       },

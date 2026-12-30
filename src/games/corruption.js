@@ -36,7 +36,7 @@ const CSS = `
   .hud-bar { z-index: 40; }
   .cp-frame { position:absolute; left:0; top:0; bottom:0; right:262px; width:calc(100% - 262px); height:100%; border:0; background:#0b0e17; pointer-events:auto; z-index:1; }
   .cp-frame.cp-wide { right:0; width:100%; }
-  .cp-nocopy { position:absolute; left:0; top:60px; bottom:0; right:262px; display:grid; place-items:center; padding:30px; text-align:center; color:#e8ecff; font:15px/1.5 system-ui,sans-serif; z-index:1; pointer-events:auto; }
+  .cp-nocopy { position:absolute; left:0; top:60px; bottom:0; right:262px; display:grid; place-items:center; padding:30px; text-align:center; color:#e8ecff; font:15px/1.5 system-ui,sans-serif; z-index:2; pointer-events:none; }
   .cp-box { position:absolute; right:12px; top:62px; width:236px; max-height:calc(100% - 80px); overflow:auto; pointer-events:auto;
     background:rgba(8,10,20,.95); border:1px solid #ff2bd6; border-radius:10px; padding:10px 12px; color:#e8ecff;
     font:12px/1.35 ui-monospace,Consolas,monospace; box-shadow:0 0 22px rgba(255,43,214,.35); z-index:6; }
@@ -158,11 +158,12 @@ export default class Corruption extends Game {
     frame.title = 'Sealed copy of the arcade';
     // Scripts may run (it is the arcade), but with no same-origin access it can never reach this page's storage, cookies or DOM.
     frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock allow-forms');
-    frame.setAttribute('allow', 'autoplay; gamepad; fullscreen');
+    // The stars matter: a sealed page belongs to no site, so in Firefox a permission without one never reaches it (and reading a controller threw an error on every frame).
+    frame.setAttribute('allow', 'autoplay *; gamepad *; fullscreen *');
     frame.src = url;
     this.panel.prepend(frame);
     this.frame = frame;
-    this.copyReady = false;
+    this.waitForCopy();
 
     this.onMessage = (e) => {
       if (!this.frame || e.source !== this.frame.contentWindow) return;   // only our own copy speaks to us
@@ -172,9 +173,16 @@ export default class Corruption extends Game {
     };
     window.addEventListener('message', this.onMessage);
 
-    // Some places cannot run a sealed copy (an app that serves its own files without allowing other pages to load them): say so instead of leaving a blank screen.
+  }
+
+  /** The copy is loading: say so, and if it never answers say that too, instead of leaving a black screen. */
+  waitForCopy() {
+    this.copyReady = false;
+    this.noCopy('Starting the copy of the arcade…');
+    clearTimeout(this.bootTimer);
+    // Some places cannot run a sealed copy (an app that serves its own files without allowing other pages to load them).
     this.bootTimer = setTimeout(() => {
-      if (!this.copyReady) this.noCopy('The copy did not start. This version of the app cannot run it; the website and the Windows app can.');
+      if (!this.copyReady) this.noCopy('The copy did not start. Try "Reboot the copy" in the panel. If that does not help, this version of the app cannot run it; the website and the Windows app can.');
     }, 20000);
   }
 
@@ -283,7 +291,8 @@ export default class Corruption extends Game {
   act(name) {
     switch (name) {
       case 'random': case 'burst': case 'all': case 'repair': case 'crash':
-        this.toCopy({ t: 'cmd', name }); break;
+        if (this.copyReady) this.toCopy({ t: 'cmd', name }); else this.say('The copy is not running yet, so there is nothing to break.', 'e');
+        break;
       case 'tool-corrupt': case 'tool-repair': case 'tool-play':
         this.tool = name.slice(5);
         this.toCopy({ t: 'cmd', name });
@@ -313,7 +322,7 @@ export default class Corruption extends Game {
 
   reloadCopy() {
     if (!this.frame) return;
-    this.copyReady = false;
+    this.waitForCopy();
     this.frame.src = this.frame.src;   // boots a fresh, clean copy
     this.say('rebooting the copy…', 's');
   }

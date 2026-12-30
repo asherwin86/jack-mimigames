@@ -415,9 +415,7 @@ check('dispose drops the pointer listener', window.__handlers.pointermove === un
   upAt(); xmas.setProps(true);
   check('christmas: the everyday jingle never plays over the bells', played.length === 0, `${played.length} plays`);
   xmas.setSeasonal(false); run(1);
-  check('christmas: switching Holiday colours off brings the everyday jingle back', !bells.playing && played.length > 0);
-  xmas.setSeasonal(true); run(0.1);
-  check('christmas: and on again, the bells', bells.playing);
+  check('christmas: it cannot be switched off: the trees and the bells stay', xmas.christmas.group.visible && bells.playing && played.length === 0);
   xmas.dispose();
   check('christmas: opening a game stops the bells', !bells.playing);
 }
