@@ -2,7 +2,7 @@ import { Rocoins, coinText } from '../engine/Rocoins.js';
 import {
   dailyChallenges, gameChallenges, EVERYWHERE, minutesSoFar, TIERS, todayKey,
 } from '../engine/challenges.js';
-import { allPowers, whyNot, findPower, usePower } from '../engine/Powers.js';
+import { allPowers, whyNot, findPower, usePower, isReady, buysAhead } from '../engine/Powers.js';
 import { CATALOG } from '../games/catalog.js';
 import { Account } from '../engine/Account.js';
 import { SyncState, onSyncState, syncNow } from '../engine/RocoinSync.js';
@@ -71,7 +71,7 @@ export function createAdmin({ engine, getEntry, onOpen, onClose }) {
   function open() {
     if (root) { root.querySelector('input')?.focus(); return; }
     onOpen?.();
-    tab = engine.game ? 'powers' : 'challenges';   // in a game you want to shop; on the menu there is nothing to buy yet
+    tab = engine.game ? 'powers' : 'challenges';   // in a game you want to shop; on the menu, how to earn Rocoins comes first
     root = document.createElement('div');
     root.className = 'acct-backdrop rc-backdrop';
     document.body.appendChild(root);
@@ -116,7 +116,7 @@ export function createAdmin({ engine, getEntry, onOpen, onClose }) {
         <button class="acct-x" data-act="close" aria-label="Close">&times;</button>
         <h2>${COIN} Rocoins <span class="rc-bal">${coinText(Rocoins.balance())}</span></h2>
         <p class="rc-sync"></p>
-        <p class="acct-note">Beat challenges to earn Rocoins, then spend them on powers in any game.${entry ? '' : ' Powers work while you are playing.'} Press <kbd>\`</kbd> any time to open this.</p>
+        <p class="acct-note">Beat challenges to earn Rocoins, then spend them on powers in any game.${entry ? '' : ' Powers you buy here start in your next game.'} Press <kbd>\`</kbd> any time to open this.</p>
         <div class="acct-tabs">
           <button data-tab="powers" class="${tab === 'powers' ? 'on' : ''}">Powers</button>
           <button data-tab="challenges" class="${tab === 'challenges' ? 'on' : ''}">Challenges</button>
@@ -162,20 +162,23 @@ export function createAdmin({ engine, getEntry, onOpen, onClose }) {
     const list = allPowers(c);
     const bal = Rocoins.balance();
     ul.innerHTML = list.map((p) => {
-      const on = p.toggle && p.active?.(c);
-      const why = on ? null : whyNot(p, c);
-      const poor = !on && !why && bal < p.cost;
-      const note = why || (poor ? `Need ${p.cost - bal} more Rocoins` : '');
+      const ready = isReady(p);   // bought already, waiting for a game
+      const on = !ready && p.toggle && p.active?.(c);
+      const why = on || buysAhead(p, c) ? null : whyNot(p, c);
+      const poor = !on && !ready && !why && bal < p.cost;
+      const locked = !ready && (why || poor);
+      const note = ready ? (why ? `Saved for another game. ${why}` : 'Ready! It starts when you play.')
+        : why || (poor ? `Need ${p.cost - bal} more Rocoins` : '');
       return `
-        <li class="rc-row${why || poor ? ' locked' : ''}${on ? ' on' : ''}" data-id="${esc(p.id)}">
+        <li class="rc-row${locked ? ' locked' : ''}${on || ready ? ' on' : ''}" data-id="${esc(p.id)}">
           <span class="rc-ico" aria-hidden="true">${p.icon || '✨'}</span>
           <span class="rc-txt">
             <strong>${esc(p.name)}${p.own ? ' <em>this game</em>' : ''} <code>${esc(p.id)}</code></strong>
             <small>${esc(p.desc || '')}</small>
-            ${note ? `<small class="rc-why">${esc(note)}</small>` : ''}
+            ${note ? `<small class="rc-why${ready && !why ? ' ready' : ''}">${esc(note)}</small>` : ''}
           </span>
-          <button class="acct-btn rc-use${on ? '' : ' primary'}" data-use="${esc(p.id)}"${why || poor ? ' disabled' : ''}>
-            ${on ? 'Turn off' : `${COIN} ${p.cost}`}
+          <button class="acct-btn rc-use${on || ready ? '' : ' primary'}" data-use="${esc(p.id)}"${locked ? ' disabled' : ''}>
+            ${on ? 'Turn off' : ready ? 'Cancel' : `${COIN} ${p.cost}`}
           </button>
         </li>`;
     }).join('');

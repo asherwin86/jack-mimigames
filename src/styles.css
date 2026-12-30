@@ -438,6 +438,7 @@ html, body {
 .rc-txt strong code { font: 500 11px ui-monospace, monospace; color: rgba(255,255,255,.4); margin-left: 4px; }
 .rc-txt small { font-size: 12px; color: rgba(255,255,255,.6); line-height: 1.35; }
 .rc-txt small.rc-why { color: #ffb86b; }
+.rc-txt small.rc-why.ready { color: #7ee081; }
 .rc-use { flex: none; min-width: 74px; }
 .rc-use[disabled] { opacity: .45; cursor: not-allowed; }
 .rc-h { margin: 16px 0 8px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: rgba(255,255,255,.7); }

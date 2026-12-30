@@ -2,6 +2,10 @@
  *  menu, under the trailer. Keep entries brief; this isn't a commit log. */
 export const CHANGELOG = [
   {
+    title: 'Buy powers from the menu',
+    detail: 'The powers shop now works on the menu too. Before, every power there was greyed out until you were in a game, even with infinite Rocoins. Buy one on the menu and it switches itself on when you play your next game. If that game cannot use it, it stays saved for another one. Press Cancel to get your Rocoins back.',
+  },
+  {
     title: 'Nyan Cat plays Christmas bells',
     detail: 'While the Christmas theme is showing, Nyan Cat\'s tune rings out on bells, ding ding ding, and runs into Jingle Bells with sleigh bells shaking along. Press and hold the cat to hear it louder. The everyday tune comes back after 6 January.',
   },

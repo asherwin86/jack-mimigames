@@ -13,7 +13,7 @@ globalThis.localStorage = {
 
 const { Rocoins, mergeWallets, cleanWallet } = await import('../src/engine/Rocoins.js');
 const ch = await import('../src/engine/challenges.js');
-const { allPowers, findPower, usePower, whyNot, GENERIC_POWERS } = await import('../src/engine/Powers.js');
+const { allPowers, findPower, usePower, whyNot, GENERIC_POWERS, isReady, buysAhead, startReady, dropReady } = await import('../src/engine/Powers.js');
 const { CATALOG, BY_ID } = await import('../src/games/catalog.js');
 const { Scores } = await import('../src/engine/Storage.js');
 
@@ -160,6 +160,49 @@ const origErr = console.error; console.error = () => {};
 res = await usePower({ id: 'z', name: 'Z', cost: 10, run: () => { throw new Error('boom'); } }, mkCtx());
 console.error = origErr;
 ok(!res.ok && Rocoins.balance() === bal, 'a power that throws gives the coins back');
+
+// ---------- buying on the menu, for the next game ----------
+{
+  const reset = () => { fresh(); dropReady(); Rocoins.setInfinite(false); engine.slow = null; engine.fx.clear(); engine.camera = { isPerspectiveCamera: true, fov: 60, updateProjectionMatrix() {} }; };
+  const onMenu = mkCtx({ game: null, entry: null });
+  reset();
+  ok(buysAhead(P('slowmo'), onMenu) && buysAhead(P('slowmo'), mkCtx({ game: { finished: true } })) && !buysAhead(P('slowmo'), mkCtx()), 'on the menu, or once a run is over, a power is bought for the next game');
+  res = await usePower(P('slowmo'), onMenu);
+  ok(!res.ok && /15 more/.test(res.msg) && !isReady(P('slowmo')), 'menu: a power you cannot afford is still refused');
+  Rocoins.add(20);
+  res = await usePower(P('slowmo'), onMenu);
+  ok(res.ok && /ready/.test(res.msg) && isReady(P('slowmo')) && Rocoins.balance() === 5 && engine.slow === null, 'menu: buying pays now and waits for a game');
+  res = await usePower(P('slowmo'), onMenu);
+  ok(res.ok && /15 Rocoins back/.test(res.msg) && !isReady(P('slowmo')) && Rocoins.balance() === 20, 'menu: cancelling gives the coins back');
+  await usePower(P('slowmo'), onMenu);
+  dropReady();
+  ok(isReady(P('slowmo')), 'menu: closing the arcade does not lose it');
+  let said = await startReady(mkCtx());
+  ok(engine.slow?.scale === 0.5 && !isReady(P('slowmo')) && Rocoins.balance() === 5 && /Slow-mo on/.test(said), 'it switches itself on in the next game, and is not paid for twice', said);
+  ok((await startReady(mkCtx())) === '', 'and only once');
+
+  reset();
+  Rocoins.setInfinite(true);
+  for (const p of GENERIC_POWERS) { res = await usePower(p, onMenu); if (!res.ok) break; }
+  ok(res.ok && GENERIC_POWERS.every(isReady), 'infinite: every power can be bought on the menu');
+  said = await startReady(mkCtx({ game: { finished: false, genericPowers: false } }));
+  ok(!isReady(P('confetti')) && isReady(P('slowmo')) && /^Party time! Saved for another game: Slow-mo, Wide view, /.test(said), 'a game with its own powers uses what it can and leaves the rest saved', said);
+  engine.camera = { isPerspectiveCamera: false };
+  said = await startReady(mkCtx());
+  ok(engine.slow && engine.fx.has('disco') && isReady(P('widecam')) && /Saved for another game: Wide view\./.test(said), 'wide view waits for a game whose camera can be widened', said);
+  res = await usePower(P('widecam'), mkCtx());
+  ok(res.ok && res.msg === 'Wide view cancelled.' && !isReady(P('widecam')), 'infinite: cancelling promises no coins');
+  res = await usePower({ id: 'x', name: 'X', cost: 10, run: () => ({ ok: false, msg: 'Start a race first.' }) }, mkCtx());
+  Rocoins.setInfinite(false);
+  ok(!res.ok && res.msg === 'Start a race first.' && Rocoins.balance() === 0, 'infinite: a power that could not be used does not hand out coins that were never paid', `${res.msg} ${Rocoins.balance()}`);
+  res = await usePower(P('confetti'), mkCtx(), { free: true });
+  ok(res.ok && Rocoins.balance() === 0, 'the admin console uses a power for free and leaves the balance alone');
+  localStorage.setItem('mg.powers.ready', '{"slowmo":99999,"nonsense":5,"disco":"x"}'); dropReady();
+  await usePower(P('slowmo'), onMenu);
+  ok(Rocoins.balance() === 15 && isReady(P('disco')) && !('nonsense' in JSON.parse(localStorage.getItem('mg.powers.ready'))), 'a damaged save can never pay back more than the price');
+  reset();
+  engine.camera = { isPerspectiveCamera: false };
+}
 
 // game-specific powers and the command lookup
 const game = { finished: false, adminPowers: () => [{ id: 'heal', name: 'Full heal', cost: 10, desc: '', run: () => 'ok' }] };

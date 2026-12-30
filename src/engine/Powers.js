@@ -17,6 +17,9 @@ import { Rocoins } from './Rocoins.js';
  *                      or a Promise of any of these }
  *
  * ctx = { engine, game, entry }.
+ *
+ * The shop opens on the menu too. With no game running there is nothing to use a power on yet, so one bought there waits
+ * (`isReady`) and switches itself on in the next game that can use it (`startReady`).
  */
 
 const inGame = (ctx) => (ctx.game && !ctx.game.finished ? true : 'Start a game first.');
@@ -131,6 +134,54 @@ export function whyNot(p, ctx) {
   return ok === true ? null : String(ok);
 }
 
+// ---------- bought ahead, waiting for a game ----------
+
+const READY_KEY = 'mg.powers.ready';   // on this device: { power id: Rocoins paid }, so closing the arcade loses nothing
+let ready = null;
+
+function waiting() {
+  if (ready) return ready;
+  ready = {};
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(READY_KEY)); } catch { /* nothing saved, or unreadable */ }
+  for (const p of GENERIC_POWERS) if (saved && p.id in saved) ready[p.id] = Math.min(p.cost, Math.max(0, Math.floor(Number(saved[p.id])) || 0));
+  return ready;
+}
+const saveWaiting = () => { try { localStorage.setItem(READY_KEY, JSON.stringify(ready)); } catch { /* private mode: lasts this session */ } };
+
+/** Takes a power off the waiting list. Returns the Rocoins that were paid for it. */
+function takeWaiting(p) {
+  const paid = waiting()[p.id];
+  delete ready[p.id];
+  saveWaiting();
+  return paid;
+}
+
+/** Has this power been bought already, and is it waiting for a game? */
+export const isReady = (p) => !p.own && p.id in waiting();
+
+/** No game is running (the menu, or a run that is over), so buying this now is for the next one. */
+export const buysAhead = (p, ctx) => !p.own && (!ctx.game || Boolean(ctx.game.finished));
+
+/**
+ * Switches on every waiting power this game can use; the others keep waiting. Call it when the game is really being played,
+ * so slow-mo does not run out on a Start screen. Resolves to what to tell the player ('' if nothing was waiting).
+ */
+export async function startReady(ctx) {
+  const msgs = [];
+  const kept = [];
+  for (const p of GENERIC_POWERS) {
+    if (!isReady(p)) continue;
+    if (whyNot(p, ctx)) { kept.push(p.name); continue; }
+    msgs.push((await runPaid(p, ctx, takeWaiting(p))).msg);
+  }
+  if (kept.length) msgs.push(`Saved for another game: ${kept.join(', ')}.`);
+  return msgs.join(' ');
+}
+
+/** Forgets the in-memory copy so the next read comes from storage (tests). */
+export const dropReady = () => { ready = null; };
+
 const norm = (s) => String(s).toLowerCase().replace(/^\//, '').replace(/[^a-z0-9]/g, '');
 
 /** Finds a power from what someone typed: id, name, or an unambiguous start of either. */
@@ -143,36 +194,49 @@ export function findPower(query, list) {
   return starts.length === 1 ? starts[0] : null;
 }
 
+const backAgain = (paid) => { if (paid) Rocoins.refund(paid); return paid ? ` You got your ${paid} Rocoins back.` : ''; };
+
 /**
  * Uses a power. Toggles that are already on switch off for free; everything
  * else is paid for first, and paid back if it turns out it couldn't be done.
- * Resolves to { ok, msg }.
+ * With no game running it is bought for the next one, and using it again
+ * cancels that. `free` is for the admin console. Resolves to { ok, msg }.
  */
-export async function usePower(p, ctx) {
+export async function usePower(p, ctx, { free = false } = {}) {
+  if (isReady(p)) return { ok: true, msg: `${p.name} cancelled.${backAgain(takeWaiting(p))}` };
   if (p.toggle && p.active?.(ctx)) {
     const undo = ctx.engine.fx.get(p.id);
     ctx.engine.fx.delete(p.id);
     try { undo?.(); } catch (e) { console.error(e); }
     return { ok: true, msg: `${p.name} off.` };
   }
-  const why = whyNot(p, ctx);
+  const ahead = buysAhead(p, ctx);
+  const why = ahead ? null : whyNot(p, ctx);
   if (why) return { ok: false, msg: why };
-  if (!Rocoins.spend(p.cost)) {
+  const paid = free || Rocoins.infinite() ? 0 : p.cost;   // infinite Rocoins takes nothing, so there is nothing to give back either
+  if (!Rocoins.spend(paid)) {
     const need = p.cost - Rocoins.balance();
     return { ok: false, msg: `${p.name} costs ${p.cost} Rocoins — you need ${need} more. Do challenges to earn them.` };
   }
+  if (ahead) {
+    waiting()[p.id] = paid;
+    saveWaiting();
+    return { ok: true, msg: `${p.name} is ready. It starts when you play your next game.` };
+  }
+  return runPaid(p, ctx, paid);
+}
+
+/** Runs a power that has been paid for, and gives the Rocoins back if it couldn't be done. */
+async function runPaid(p, ctx, paid) {
   try {
     const r = await p.run(ctx);
     if (r === false || (r && typeof r === 'object' && r.ok === false)) {
-      Rocoins.refund(p.cost);
-      const why = r && r.msg ? `${r.msg} ` : '';
-      return { ok: false, msg: `${why}You got your ${p.cost} Rocoins back.` };
+      return { ok: false, msg: `${(r && r.msg) || `${p.name} didn't work here.`}${backAgain(paid)}` };
     }
     if (r && typeof r === 'object') return { ok: true, msg: r.msg || `${p.name} used.` };
-    return { ok: true, msg: typeof r === 'string' ? r : `${p.name} used.` };
+    return { ok: true, msg: typeof r === 'string' ? r : `${p.name} ${p.toggle ? 'on' : 'used'}.` };
   } catch (e) {
     console.error(e);
-    Rocoins.refund(p.cost);
-    return { ok: false, msg: `${p.name} failed — you got your ${p.cost} Rocoins back.` };
+    return { ok: false, msg: `${p.name} failed.${backAgain(paid)}` };
   }
 }

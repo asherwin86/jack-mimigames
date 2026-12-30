@@ -154,6 +154,7 @@ export const Rocoins = {
   infinite() { return isInfinite(); },
   /** Infinite Rocoins: everything is free while it is on. */
   setInfinite(on) {
+    load();
     infinite = !!on;
     try { localStorage.setItem(INF_KEY, infinite ? '1' : '0'); } catch { /* private mode: lasts this session */ }
     save();

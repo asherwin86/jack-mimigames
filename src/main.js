@@ -13,6 +13,7 @@ import { Settings } from './engine/Settings.js';
 import { Rocoins } from './engine/Rocoins.js';
 import { runFinished, onEarned, minutesPlayed } from './engine/challenges.js';
 import { createAdmin, notifyEarned } from './ui/AdminPanel.js';
+import { startReady } from './engine/Powers.js';
 import { openAdminConsole, setAdminContext } from './ui/AdminConsole.js';
 import { startRocoinSync } from './engine/RocoinSync.js';
 import { startReportWatcher } from './ui/ReportWatcher.js';
@@ -72,6 +73,17 @@ startParentalSync();   // a child's parental controls saved on their account fol
 startReportWatcher();   // the arcade owner is told when someone sends a bug report
 startRocoinSync();   // signed in: the wallet is backed up to the account and follows you between devices
 addEventListener('mimi:admin', () => admin.toggle());   // Kart Circuit forwards the key from inside its frame
+
+// Powers bought on the menu switch themselves on once a game is really being played: not on its Start screen, and not on
+// Blockcraft's list of worlds. Each game gets one go; what it can't use stays saved for the next.
+const powered = new WeakSet();
+setInterval(async () => {
+  const { game } = engine;
+  if (!game || !engine.running || game.finished || powered.has(game) || game.padCursorActive?.()) return;
+  powered.add(game);
+  const msg = await startReady({ engine, game, entry: currentEntry });
+  if (msg) notify(msg);
+}, 200);
 
 // Sandbox games (Blockcraft) have no score, so their challenge is time spent playing.
 setInterval(() => {

@@ -128,15 +128,13 @@ export function openAdminConsole() {
     reports: () => { close(); openBugReport({ tab: 'inbox' }); },
     backup: backupFile,
     restore: restoreFile,
-    powers: () => { const c = getContext(); return c.engine && c.game ? allPowers(c).map((p) => ({ id: p.id, name: p.name, cost: p.cost })) : []; },
+    powers: () => { const c = getContext(); return c.engine ? allPowers(c).map((p) => ({ id: p.id, name: p.name, cost: p.cost })) : []; },
     runPower: async (id) => {
       const c = getContext();
       const p = c.engine ? findPower(id, allPowers(c)) : null;
-      if (!p) return { ok: false, text: c.game ? `No power called "${id}". Type powers to see them.` : 'Start a game first, then run the power.' };
-      if (!(p.toggle && p.active?.(c))) RocoinTools.give(p.cost);   // free: pay for it, then use it, net nothing
-      const r = await usePower(p, c);
-      if (r.ok) setTimeout(close, 150);          // out of the way of the game, but only once it worked (errors stay readable)
-      else if (!(p.toggle && p.active?.(c)) && Rocoins.spent() > 0) Rocoins.refund(0);
+      if (!p) return { ok: false, text: `No power called "${id}". Type powers to see them.` };
+      const r = await usePower(p, c, { free: true });
+      if (r.ok && c.game) setTimeout(close, 150);          // out of the way of the game, but only once it worked (errors stay readable)
       return { ok: r.ok, text: r.msg };
     },
     settings: {

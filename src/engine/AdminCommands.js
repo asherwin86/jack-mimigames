@@ -113,7 +113,7 @@ export function makeCommands(env) {
       },
     },
     power: {
-      usage: 'power <id>', about: 'run any power for free (during a game)',
+      usage: 'power <id>', about: 'use any power for free (on the menu: in your next game)',
       run: async ([id]) => {
         if (!id) return bad('Which power? Type powers to see them.');
         const r = await env.runPower(String(id).toLowerCase());

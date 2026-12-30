@@ -5,6 +5,14 @@ Newest update first. Every update is also in its own file in the "updates"
 folder. Each one is released to the website and the Windows app together
 (the app updates itself the next time you open it).
 
+v1.0.81  -  30 Dec 2026
+Buy powers from the menu
+------------------------
+The powers shop now works on the menu too. Before, every power there was greyed out until you were in a game, even with infinite Rocoins.
+Buy one on the menu and it switches itself on when you play your next game.
+If that game cannot use it, it stays saved for another one.
+Press Cancel to get your Rocoins back.
+
 v1.0.80  -  30 Dec 2026
 Nyan Cat plays Christmas bells
 ------------------------------
