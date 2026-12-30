@@ -18,6 +18,7 @@ import { openAccountDialog } from './AccountDialog.js';
 import { openAdminConsole } from './AdminConsole.js';
 import { findGames, didYouMean, surprise } from '../engine/GameFinder.js';
 import { CHANGELOG } from '../changelog.js';
+import { placeAdminButton, adminArrives } from './adminPresent.js';
 
 /** While it is, the Christmas look cannot be switched off. */
 const itIsChristmas = () => isChristmas(new Date(), seasonOverride());
@@ -32,6 +33,7 @@ export class Menu {
     this.query = '';
     this.tag = null;
     this.onSeasonal = null;   // (on) => void: the holiday colours toggle
+    this.secret = null;        // the trees in the corners, at Christmas (TreeSecret.js)
     this.onProps = null;   // (on) => void, so the backdrop can follow the toggle
     this._navRaf = null;
     this._gpAHeld = false;
@@ -102,8 +104,8 @@ export class Menu {
               <button class="toggle" data-setting="bgBlack" data-default="0" aria-pressed="${Settings.get('bgBlack', false)}">
                 <span class="dot"></span>Black sky
               </button>
-              <button class="toggle" data-setting="seasonal" data-default="1" aria-pressed="${holidayColoursOn(Settings.get('seasonal', true))}">
-                <span class="dot"></span>Holiday colours${itIsChristmas() ? ': on for Christmas' : ''}
+              <button class="toggle" data-setting="seasonal" data-default="1" aria-pressed="${holidayColoursOn(Settings.get('seasonal', true))}"${itIsChristmas() ? ` title="${CHRISTMAS_STAYS}"` : ''}>
+                <span class="dot"></span>Holiday colours${itIsChristmas() ? ' &#127876;' : ''}
               </button>
               <button class="toggle" data-setting="noSpin" data-default="0" aria-pressed="${prefs['no-spin']}">
                 <span class="dot"></span>Stop spinning
@@ -114,9 +116,9 @@ export class Menu {
               <button class="toggle" data-setting="compact" data-default="0" aria-pressed="${prefs.compact}">
                 <span class="dot"></span>Compact
               </button>
-              ${desktopHost() ? `<button class="host-btn" type="button" aria-haspopup="dialog" title="Let phones, tablets and other computers on your Wi-Fi play from this computer">&#128421; Host</button>` : ''}
-              <button class="pc-btn" type="button" title="Play time limits, blocked games and more (needs a parent PIN)">&#128737; Parental controls</button>
-              <button class="ad-btn" type="button" title="Admin console: Rocoins, commands, tools (needs the admin password)">&#128295; Admin</button>
+              ${desktopHost() ? `<button class="host-btn set-btn" type="button" aria-haspopup="dialog" title="Let phones, tablets and other computers on your Wi-Fi play from this computer">&#128421; Host</button>` : ''}
+              <button class="pc-btn set-btn" type="button" title="Play time limits, blocked games and more (needs a parent PIN)">&#128737; Parental controls</button>
+              <button class="ad-btn set-btn" type="button" title="Admin console: Rocoins, commands, tools (needs the admin password)">&#128295; Admin</button>
             </div>
           </div>
           <div class="chips"></div>
@@ -124,6 +126,7 @@ export class Menu {
         <div class="grid"></div>
       </div>`;
 
+    placeAdminButton(this.root);
     this.$grid = this.root.querySelector('.grid');
     const $chips = this.root.querySelector('.chips');
     const $search = this.root.querySelector('input');
@@ -413,21 +416,27 @@ export class Menu {
     if (v) menu.scrollTop += v * 900 * dt;
   }
 
+  /** Where the controller's cursor is, in screen pixels. */
+  _padSpot() { const p = this.input.gpPointer; return { x: (p.x * 0.5 + 0.5) * innerWidth, y: (0.5 - p.y * 0.5) * innerHeight }; }
+
   _pollGamepadNav() {
     const now = performance.now();
     const dt = Math.min(0.05, (now - (this._navT ?? now)) / 1000);
     this._navT = now;
-    if (!this.input.usingGamepadPointer) {
+    // The controller's cursor on a Christmas tree: hold A and it moves (TreeSecret.js).
+    const steer = this.input.usingGamepadPointer;
+    const { x, y } = steer ? this._padSpot() : { x: null, y: null };
+    const tree = this.secret?.pad(x, y, this.input.gpButton(0)) ?? 0;
+    if (tree === 2) { this._clearHover(); this._gpAHeld = this._edgeOff = true; return; }
+    if (Math.abs(this.input.gpAxis(1)) > 0.3) this._edgeOff = false;
+    if (!steer) {
       this._scrollWithPad(dt, null);
       this._clearHover(); this._gpAHeld = false; return;
     }
 
-    const p = this.input.gpPointer;
-    const x = (p.x * 0.5 + 0.5) * innerWidth;
-    const y = (1 - (p.y * 0.5 + 0.5)) * innerHeight;
     const el = document.elementFromPoint(x, y);
     this._setHover(el);
-    this._scrollWithPad(dt, y);
+    this._scrollWithPad(dt, tree || this._edgeOff ? null : y);   // a cursor left low down after moving a tree does not scroll the menu
 
     // Not this.input.gpHit(0): that edge is tracked once per Engine frame,
     // reset by input.endFrame() — which, since Engine's own rAF callback was
@@ -453,6 +462,15 @@ export class Menu {
   _clearHover() {
     this._hoverEl?.classList.remove('gp-hover');
     this._hoverEl = null;
+  }
+
+  /** The Christmas present behind the left tree opened: "Admin" comes out of it and goes into Settings. */
+  givePresent(present) { adminArrives(this.root, present, () => { this._edgeOff = true; }); }
+
+  /** Admin was locked: its button goes back to the end of the list, and the present is full again. */
+  adminLocked() {
+    placeAdminButton(this.root);
+    this.secret?.refill();
   }
 
   hide() {

@@ -5,6 +5,17 @@ Newest update first. Every update is also in its own file in the "updates"
 folder. Each one is released to the website and the Windows app together
 (the app updates itself the next time you open it).
 
+v1.0.83  -  30 Dec 2026
+The Christmas trees can be moved
+--------------------------------
+Pick up a tree in the corner of the menu and put it somewhere else: drag it with the mouse or a finger, or on a controller put the cursor on it and hold A.
+Did somebody hide something? Only until 6 January, so be quick.
+
+Tidier Settings
+---------------
+At Christmas the Holiday colours button was too long and ran into the one next to it. That is fixed.
+Host and Admin now look like the other buttons.
+
 v1.0.82  -  30 Dec 2026
 Corruption works in Firefox, and its logo behaves
 -------------------------------------------------

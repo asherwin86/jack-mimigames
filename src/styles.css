@@ -580,8 +580,8 @@ html, body {
 .tile.linked .pb { margin-left: auto; color: #ffc861; font-weight: 700; }
 
 /* ---------- Parental controls ---------- */
-.menu-tools .settings-box .pc-btn { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; background: rgba(255,255,255,.05); border: 1px solid var(--line); color: var(--muted); border-radius: 12px; padding: 9px 12px; font: 600 13px var(--font); white-space: nowrap; }
-.menu-tools .settings-box .pc-btn:hover, .pc-btn.gp-hover { color: var(--text); border-color: var(--accent, #6ee7ff); }
+.menu-tools .settings-box .set-btn { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; background: rgba(255,255,255,.05); border: 1px solid var(--line); color: var(--muted); border-radius: 12px; padding: 9px 12px; font: 600 13px var(--font); white-space: nowrap; }
+.menu-tools .settings-box .set-btn:hover, .menu-tools .settings-box .set-btn.gp-hover { color: var(--text); border-color: var(--accent, #6ee7ff); }
 .menu.keep-inside .switch-btn, .menu.keep-inside .install-btn, .menu.keep-inside .account-btn, .menu.keep-inside .bug-btn { display: none; }
 .tile.blocked { opacity: .45; cursor: not-allowed; background: linear-gradient(160deg, #3a4258, #232a3d); }
 .tile.blocked:hover { border-color: var(--line); box-shadow: none; }
@@ -689,3 +689,20 @@ body.xmas .menu::before {
 }
 @keyframes xmas-glow { 50% { filter: brightness(1.5); } }
 @media (prefers-reduced-motion: reduce) { body.xmas .menu::before { animation: none; } }
+
+/* ---------- The Christmas secret (TreeSecret.js, adminPresent.js) ---------- */
+body.tree-hover, body.tree-hover .menu { cursor: grab; }
+body.tree-held, body.tree-held * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.xmas-admin {
+  position: fixed; z-index: 70; pointer-events: none; transform: translate(-50%, -50%); padding: 10px 26px; border-radius: 999px;
+  font: 800 34px/1.1 var(--font); color: #4a2500; background: linear-gradient(#fff3b0, #ffc21a); border: 2px solid #fff;
+  box-shadow: 0 0 34px rgba(255, 205, 70, .9); animation: xmas-admin-pop .5s cubic-bezier(.2, 1.6, .4, 1);
+}
+.xmas-admin.no { font-size: 16px; white-space: nowrap; }
+@keyframes xmas-admin-pop { from { transform: translate(-50%, 40%) scale(0); } }
+.menu-tools .settings-box { align-items: start; }        /* the cell with two buttons does not stretch its neighbours */
+.gift-cell { display: grid; gap: 8px; }
+.menu-tools .settings-box .ad-btn.gift, .menu-tools .settings-box .ad-btn.gift:hover, .menu-tools .settings-box .ad-btn.gift.gp-hover { background: linear-gradient(#fff3b0, #ffc21a); color: #4a2500; border-color: #fff; font-weight: 700; }
+.ad-btn.arriving { visibility: hidden; }
+.ad-btn.landed { animation: ad-landed 1.4s ease-out; }
+@keyframes ad-landed { 0% { box-shadow: 0 0 0 0 rgba(255, 215, 90, 1); transform: scale(1.18); } 100% { box-shadow: 0 0 0 26px rgba(255, 215, 90, 0); transform: none; } }

@@ -268,7 +268,7 @@ export function buildBackdrop(size, audio) {
 
   const camera = new THREE.PerspectiveCamera(55, size.w / size.h, 0.1, 300);
   camera.position.set(0, 2, 26);
-  const christmas = buildChristmas(scene, camera);
+  const christmas = buildChristmas(scene, camera, audio);
   const showChristmas = () => christmas.setVisible(isChristmas(new Date(), seasonOverride()));   // whatever "Holiday colours" says: it cannot be turned off
   showChristmas();
 
@@ -385,7 +385,7 @@ export function buildBackdrop(size, audio) {
     // handler (not next frame) to count as the gesture that unlocks it.
     if (!unlocked) { unlocked = true; audio.unlock(); }
     const nyan = flock.flyers.find((o) => o.userData.type === 'nyancat');
-    if (!nyan) return;
+    if (!nyan || christmas.secret.held) return;   // held: this press picked up a Christmas tree
     pointer.set(
       (e.clientX / window.innerWidth) * 2 - 1,
       -(e.clientY / window.innerHeight) * 2 + 1,

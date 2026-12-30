@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isChristmas } from '../engine/Seasons.js';
+import { createTreeSecret } from './TreeSecret.js';
 
 export { isChristmas };
 
@@ -8,10 +9,12 @@ export { isChristmas };
  * the body class "xmas") a string of fairy lights along the top of the menu. It shows from 1 December to 6 January and cannot be
  * turned off: it is Christmas. Add ?season=christmas to the address to see it any day, or ?season=off to hide it.
  *
- * Everything hangs off the camera, so it stays in its corner whatever the background behind it is doing.
+ * Everything hangs off the camera, so it stays in its corner whatever the background behind it is doing. The trees can be picked up
+ * and moved, and there is something behind the left one: see TreeSecret.js.
  */
 const DIST = 9;          // how far in front of the camera it all sits (nearer than anything flying past)
 const TREE_HEIGHT = 5.3; // the model's own height, trunk to star
+const TIERS = [{ r: 1.75, h: 1.9, y: 0.7 }, { r: 1.38, h: 1.7, y: 1.85 }, { r: 1.0, h: 1.55, y: 2.95 }];
 const BAUBLES = [0xff3b47, 0xffd23f, 0x4aa8ff, 0xff7ad9, 0xffffff];
 
 const lit = (color, glow = 0.45) => new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: glow });
@@ -50,10 +53,9 @@ export function buildTree() {
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.8, 12), lit(0x7a4a22, 0.3));
   trunk.position.y = 0.4;
   tree.add(trunk);
-  const tiers = [{ r: 1.75, h: 1.9, y: 0.7 }, { r: 1.38, h: 1.7, y: 1.85 }, { r: 1.0, h: 1.55, y: 2.95 }];
   const bulb = new THREE.SphereGeometry(0.065, 8, 6);
   const ball = new THREE.SphereGeometry(0.14, 14, 10);
-  tiers.forEach((t, k) => {
+  TIERS.forEach((t, k) => {
     const cone = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, 28), lit(k % 2 ? 0x17903f : 0x12793a, 0.28));
     cone.position.y = t.y + t.h / 2;
     tree.add(cone);
@@ -79,7 +81,16 @@ export function buildTree() {
   return { tree, lights, star: top };
 }
 
-export function buildChristmas(scene, camera) {
+/** Is this spot on a tree? In the tree's own units from the foot of its trunk, presents included, and a little generous for fingers. */
+export function inTree(u, v) {
+  const a = Math.abs(u);
+  if (v < -0.25 || v > 5.45) return false;
+  if (v < 0.75) return a < 2.05;
+  const wide = Math.max(v > 4.3 ? 0.4 : 0, ...TIERS.map((t) => (v >= t.y && v <= t.y + t.h ? t.r * (1 - (v - t.y) / t.h) : 0)));
+  return a < wide + 0.2;
+}
+
+export function buildChristmas(scene, camera, audio) {
   if (!camera.parent) scene.add(camera);
   const group = new THREE.Group();
   camera.add(group);
@@ -95,7 +106,7 @@ export function buildChristmas(scene, camera) {
       holder.add(p);
     });
     group.add(holder);
-    return { holder, side, lights, top };
+    return { holder, side, lights, top, home: { x: 0, y: 0 }, scale: 1 };
   });
 
   // Snow: points in a slab in front of the camera, falling and wrapping round.
@@ -112,17 +123,21 @@ export function buildChristmas(scene, camera) {
   snow.frustumCulled = false;
   group.add(snow);
 
+  /** How far it is from the middle of the screen to its edges, at the distance the trees stand. */
+  const view = () => { const h = DIST * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); return { w: h * camera.aspect, h }; };
   const place = () => {
-    const h = DIST * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));   // half the view's height at that distance
-    const w = h * camera.aspect;
+    const { w, h } = view();
     for (const c of corners) {
       const scale = Math.min((h * 1.15) / TREE_HEIGHT, (w * 0.42) / 3.5);
       c.holder.scale.setScalar(scale);
-      c.holder.position.set(c.side * (w - 2.05 * scale), -h + 0.75 * scale, -DIST);   // clear of the bottom edge, so the presents show
+      c.scale = scale;
+      c.home.x = c.side * (w - 2.05 * scale); c.home.y = -h + 0.75 * scale;   // clear of the bottom edge, so the presents show
+      c.holder.position.set(c.home.x, c.home.y, -DIST);
       c.holder.rotation.x = 0.08;
     }
   };
   place();
+  const secret = createTreeSecret({ group, trees: corners, dist: DIST, inTree, view, audio });
   let aspect = camera.aspect;
   const white = new THREE.Color(0xffffff);
 
@@ -134,10 +149,12 @@ export function buildChristmas(scene, camera) {
   return {
     group,
     trees: corners.map((c) => c.holder),
+    secret,
     setVisible,
     update(dt, t) {
       if (!group.visible) return;
       if (camera.aspect !== aspect) { aspect = camera.aspect; place(); }
+      secret.update(dt);
       for (const c of corners) {
         for (const l of c.lights) l.material.color.copy(l.userData.base).lerp(white, Math.max(0, Math.sin(t * 3 + l.userData.phase)) * 0.7);
         c.top.rotation.y = t * 1.2;
@@ -151,6 +168,7 @@ export function buildChristmas(scene, camera) {
       geo.attributes.position.needsUpdate = true;
     },
     dispose() {
+      secret.dispose();
       globalThis.document?.body?.classList.remove('xmas');
     },
   };
