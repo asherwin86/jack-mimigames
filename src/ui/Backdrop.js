@@ -3,6 +3,7 @@ import { box, lights, glow, rand, Burst, TAU, COLORS } from '../engine/utils.js'
 import { buildFlock } from './flyers.js';
 import { Settings } from '../engine/Settings.js';
 import { buildChristmas, isChristmas } from './Christmas.js';
+import { ChristmasTune, CAT_PHRASE } from '../engine/ChristmasTune.js';
 import { themeFor, seasonOverride, flashColour } from '../engine/Seasons.js';
 
 const GRAD_H = 256;
@@ -374,6 +375,9 @@ export function buildBackdrop(size, audio) {
   let musicOn = true;   // the "Music" menu toggle — the ambient loop only, not direct interaction
   let meowLooping = false;
   let meowT = 0;
+  // While the Christmas theme is showing, the jingle is rung on bells instead and runs into "Jingle Bells".
+  const bells = new ChristmasTune(audio);
+  let pressT = 0;   // a quick tap on the cat still plays its eight dings to the end
   const onDown = (e) => {
     if (!audio) return;
     // Browsers refuse to start any audio until a real click/tap has landed
@@ -389,9 +393,10 @@ export function buildBackdrop(size, audio) {
     raycaster.setFromCamera(pointer, camera);
     nyan.updateMatrixWorld();
     if (raycaster.intersectObject(nyan, true).length) {
-      audio.meow();
       meowLooping = true;
       meowT = JINGLE_LEN;
+      if (!christmas.group.visible) audio.meow();
+      else if (props.visible) { bells.stop(); pressT = CAT_PHRASE; }   // from the first ding again, louder
     }
   };
   const onUp = () => { meowLooping = false; };
@@ -399,6 +404,7 @@ export function buildBackdrop(size, audio) {
   window.addEventListener('pointerup', onUp);
   const dispose = () => {
     christmas.dispose();
+    bells.stop();
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerleave', onLeave);
     window.removeEventListener('pointerdown', onDown);
@@ -524,7 +530,11 @@ export function buildBackdrop(size, audio) {
     // the call, since the browser won't let audio start without a gesture.
     // Also gated on the "Music" menu toggle — petting Nyan Cat directly still
     // meows either way, that's an interaction, not the ambient loop.
-    if (audio && unlocked && musicOn) {
+    pressT -= dt;
+    const loud = props.visible && (meowLooping || pressT > 0);
+    if (christmas.group.visible && unlocked && (musicOn || loud)) bells.tick(loud ? 1 : 0.45);
+    else if (bells.playing) bells.stop();
+    if (audio && unlocked && musicOn && !christmas.group.visible) {
       ambientT -= dt;
       if (ambientT <= 0) { audio.meow(0.45); ambientT = JINGLE_LEN; }
     }
@@ -546,7 +556,7 @@ export function buildBackdrop(size, audio) {
 
     flock.update(dt, t);
     shooting.update(dt);
-    if (meowLooping) {
+    if (meowLooping && !christmas.group.visible) {
       meowT -= dt;
       if (meowT <= 0) { audio.meow(); meowT = JINGLE_LEN; }
     }
@@ -634,5 +644,5 @@ export function buildBackdrop(size, audio) {
   /** Turns the special day / school holiday colours on or off (the "Holiday colours" toggle). */
   const setSeasonal = (on) => { showChristmas(on); theme = on ? themeFor(new Date(), seasonOverride()) : null; paintSky(shift); tex.needsUpdate = true; };
 
-  return { scene, camera, update, dispose, setProps, setBlack, setMusic, setSeasonal, christmas, theme: () => theme, shootingStars: shooting.stars };
+  return { scene, camera, update, dispose, setProps, setBlack, setMusic, setSeasonal, christmas, bells, theme: () => theme, shootingStars: shooting.stars };
 }

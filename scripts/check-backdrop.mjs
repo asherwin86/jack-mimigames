@@ -5,8 +5,10 @@ const DT = 1 / 60;
 const SKY_FLOOR_TEST = -23;  // below the backdrop's own recycle line
 
 installShims();
+globalThis.location = { search: '?season=off' };   // an ordinary day, whatever today is; Christmas has its own part at the end
 const { buildBackdrop } = await import('../src/ui/Backdrop.js');
 const { FLYER_TYPES, FLYER_TOTAL } = await import('../src/ui/flyers.js');
+const { fakeAudio } = await import('./lib/fake-audio.mjs');
 
 let failures = 0;
 
@@ -202,6 +204,9 @@ for (const c of creepers.slice(1)) {
   c.scale.setScalar(1);
 }
 const target = creepers[0];
+Object.assign(target.userData, { fuse: 0, respawn: 0 });   // a stray bomb may just have got this one too
+target.visible = true;
+target.scale.setScalar(1);
 target.position.set(0, 2, 10);
 bd.camera.updateMatrixWorld(true);
 const ndc = target.position.clone().project(bd.camera);
@@ -373,6 +378,49 @@ check('nothing went NaN', !findNaN(bd.scene));
 
 bd.dispose();
 check('dispose drops the pointer listener', window.__handlers.pointermove === undefined);
+
+// --- Christmas: the same cat, on bells --------------------------------------
+{
+  location.search = '?season=christmas';
+  const played = [];
+  const audio = { muted: false, unlock() {}, _ensure: () => sound, meow: (vol = 1) => played.push(vol) };
+  const sound = fakeAudio();
+  const xmas = buildBackdrop({ w: W, h: H }, audio);
+  const { bells } = xmas;
+  const cat = [];
+  xmas.scene.traverse((o) => { if (o.userData?.type === 'nyancat') cat.push(o); });
+  const run = (seconds) => { for (let i = 0; i < seconds * 60; i++) xmas.update(DT); };
+  const press = () => {
+    cat[0].position.set(0, 0, 12);
+    xmas.camera.updateMatrixWorld(true);
+    const at = cat[0].position.clone().project(xmas.camera);
+    downAt((at.x + 1) / 2 * W, (1 - at.y) / 2 * H);
+  };
+  run(0.5);
+  check('christmas: no bells before the first click', !bells.playing && sound.notes.length === 0);
+  downAt(-5000, -5000); upAt(); run(0.1);
+  check('christmas: a click starts the bells softly', bells.playing && bells.level === 0.45);
+  press(); run(0.2);
+  check('christmas: holding nyan cat makes them louder', bells.playing && bells.level === 1);
+  upAt(); run(1.2);
+  check('christmas: letting go brings them back down', bells.playing && bells.level === 0.45);
+  xmas.setMusic(false); run(0.1);
+  check('christmas: the Music switch stops them', !bells.playing);
+  press(); upAt(); run(0.9);
+  check('christmas: a quick tap still rings all eight dings with the music off', bells.playing && bells.level === 1);
+  run(0.5);
+  check('christmas: and then they stop', !bells.playing);
+  xmas.setMusic(true); xmas.setProps(false); press(); run(0.1);
+  check('christmas: a hidden nyan cat cannot be pressed', bells.level === 0.45);
+  upAt(); xmas.setProps(true);
+  check('christmas: the everyday jingle never plays over the bells', played.length === 0, `${played.length} plays`);
+  xmas.setSeasonal(false); run(1);
+  check('christmas: switching Holiday colours off brings the everyday jingle back', !bells.playing && played.length > 0);
+  xmas.setSeasonal(true); run(0.1);
+  check('christmas: and on again, the bells', bells.playing);
+  xmas.dispose();
+  check('christmas: opening a game stops the bells', !bells.playing);
+}
 
 console.log(failures ? `\n\x1b[31m${failures} check(s) failed.\x1b[0m` : '\n\x1b[32mBackdrop OK.\x1b[0m');
 process.exit(failures ? 1 : 0);

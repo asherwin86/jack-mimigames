@@ -5,6 +5,13 @@ Newest update first. Every update is also in its own file in the "updates"
 folder. Each one is released to the website and the Windows app together
 (the app updates itself the next time you open it).
 
+v1.0.80  -  30 Dec 2026
+Nyan Cat plays Christmas bells
+------------------------------
+While the Christmas theme is showing, Nyan Cat's tune rings out on bells, ding ding ding, and runs into Jingle Bells with sleigh bells shaking along.
+Press and hold the cat to hear it louder.
+The everyday tune comes back after 6 January.
+
 v1.0.79  -  28 Dec 2026
 Only one arcade open at a time
 ------------------------------
