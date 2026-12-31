@@ -18,7 +18,8 @@ async function open({ ua = WINDOWS, app = null, viewport = { width: 1280, height
   const ctx = await b.newContext({ viewport, userAgent: app ? `${ua} Electron/33.4.11` : ua, hasTouch: touch, isMobile: touch });
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errs.push(String(e)));
-  await ctx.route(/onrender\.com|github\.com/, (r) => r.fulfill({ contentType: 'text/html', body: '<title>the other one</title>' }));
+  // The other arcades and the downloads are only pretend here. The arcade being tested may itself be on onrender.com.
+  await ctx.route(/onrender\.com|github\.com/, (r) => (r.request().url().startsWith(new URL('/', BASE).href) ? r.continue() : r.fulfill({ contentType: 'text/html', body: '<title>the other one</title>' })));
   await p.addInitScript(({ app, touch, pad, others }) => {
     if (pad) { window.__pad = { id: 'pad', index: 0, connected: true, mapping: 'standard', timestamp: 1, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }; navigator.getGamepads = () => [window.__pad]; }
     window.__plugIn = () => dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad: window.__pad }));
@@ -61,7 +62,7 @@ if (!only || only.includes('web')) { // a browser on a computer
   await p.keyboard.press('Escape'); ok('Escape closes it', await shut(p));
   await press(p); await p.mouse.click(5, 5); ok('so does a click beside it', await shut(p));
   await press(p); await p.click('[data-act="close"]'); ok('and the cross', await shut(p));
-  await press(p); await p.keyboard.press('Enter'); await p.waitForURL(/onrender\.com/, { timeout: 8000 });
+  await press(p); await p.keyboard.press('Enter'); await p.waitForURL(/\?fs=1$/, { timeout: 8000 }).catch(() => {});
   ok('Enter takes the first one, in the same tab', /mimi-games-lg9l\.onrender\.com\/\?fs=1$/.test(p.url()), p.url());
   await p.context().close();
 }
@@ -74,8 +75,8 @@ if (!only || only.includes('ipad')) { // an iPad
   ok('iPad: it fits, with big buttons', fits);
   if (pictures) await p.screenshot({ path: `${pictures}/ipad.png` });
   const last = c.filter((x) => x.go).pop();
-  await p.locator(`[data-go="${last.id}"]`).tap(); await p.waitForURL(/onrender\.com/, { timeout: 8000 });
-  ok(`iPad: one tap goes to ${last.id} Mimi Games`, /\?fs=1$/.test(p.url()), p.url());
+  await p.locator(`[data-go="${last.id}"]`).tap(); await p.waitForURL(/\?fs=1$/, { timeout: 8000 }).catch(() => {});
+  ok(`iPad: one tap goes to ${last.id} Mimi Games`, /\?fs=1$/.test(p.url()) && !p.url().startsWith(BASE), p.url());
   await p.context().close();
 }
 if (!only || only.includes('phone')) { // a phone, lying down: the lowest window there is
