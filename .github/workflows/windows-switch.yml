@@ -3,7 +3,12 @@
 # Only runs when somebody starts it:   gh workflow run windows-switch.yml
 name: Check Switch arcade on Windows
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      installs:
+        description: How many times to install 200 and 1000 first (more than 1 tests the installers themselves)
+        default: '1'
 
 permissions:
   contents: read
@@ -39,6 +44,8 @@ jobs:
           wait; ls -la setups
       - name: Switch between them
         run: node scripts/check-switch-windows.mjs setups pictures
+        env:
+          INSTALLS: ${{ inputs.installs }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -69,11 +69,21 @@ const running = (id) => execFileSync('tasklist', ['/fo', 'csv', '/nh'], { encodi
 const shut = (id) => { try { execFileSync('taskkill', ['/f', '/t', '/im', `${name(id)}.exe`], { stdio: 'ignore' }); } catch { /* not open */ } };
 
 // ---- installing: 200 for everybody in a folder of its own, the others for this person in the usual place
-function install(id, args = '') {
+async function install(id, args = '') {
   const file = fs.readdirSync(setups).find((f) => new RegExp(`^${id}-mimi-games.*setup\\.exe$`, 'i').test(f));
-  const t = Date.now();
-  execFileSync(path.join(setups, file), [`/S ${args}`.trim()], { windowsVerbatimArguments: true, timeout: 300000 });   // /D= takes the rest of the line, without quotes
-  console.log(`     installed ${name(id)} in ${Math.round((Date.now() - t) / 1000)} s`);
+  for (let attempt = 1; ; attempt++) {
+    const t = Date.now(); const took = () => ((Date.now() - t) / 1000).toFixed(1);
+    try {
+      execFileSync(path.join(setups, file), [`/S ${args}`.trim()], { windowsVerbatimArguments: true, timeout: 300000 });   // /D= takes the rest of the line, without quotes
+      console.log(`     installed ${name(id)} in ${took()} s`);
+      return;
+    } catch (e) {
+      console.log(`     the installer of ${name(id)} stopped after ${took()} s: code ${e.status}, signal ${e.signal}, ${e.code ?? ''} ${String(e.stderr ?? '').trim()}`);
+      if (attempt === 1) { bad++; console.log(`FAIL ${name(id)} installs the first time`); }
+      if (attempt === 3) throw e;
+      await wait(5000);
+    }
+  }
 }
 /** Where an arcade ended up: what its installer wrote in the registry. */
 function exe(id) {
@@ -142,14 +152,15 @@ async function go(from, to) {
 
 try {
   try { execFileSync('powershell', ['-NoProfile', '-Command', 'Set-DisplayResolution -Width 1920 -Height 1080 -Force'], { stdio: 'ignore', timeout: 60000 }); } catch { /* the screen stays small */ }
-  install(100); install(200, '/allusers /D=C:\\Games for everybody\\200 files'); install(1000);
+  await install(100);
+  for (let i = 0; i < (Number(process.env.INSTALLS) || 1); i++) { await install(200, '/allusers /D=C:\\Games for everybody\\200 files'); await install(1000); }
   for (const id of [100, 200, 1000]) ok(`${name(id)} is installed`, !!exe(id), exe(id) ?? '');
   spawn('notepad.exe', { detached: true, stdio: 'ignore' }).unref();   // something for the new window to end up behind, if it would
   await wait(2500);
   const cards = await go(100, 200);
   ok('51 is not on this computer yet, and the window says so', cards === 'no 51, 200, 1000', cards);
   await go(100, 1000);
-  install(51); await wait(5000);
+  await install(51); await wait(5000);
   ok('once it is installed, the window has 51 too', await go(100, 51) === '51, 200, 1000');
   await go(200, 100); await go(200, 1000); await go(1000, 100); await go(1000, 200);
 } catch (e) { bad++; console.log('FAIL', e.stack); await shot('stopped-here'); }
