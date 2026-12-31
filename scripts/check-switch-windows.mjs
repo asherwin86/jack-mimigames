@@ -10,6 +10,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const { ARCADES } = createRequire(import.meta.url)('../electron/arcades.cjs');
 
 if (process.platform !== 'win32' || !process.env.GITHUB_ACTIONS) { console.log('Only on a GitHub Windows computer: this installs and closes programs.'); process.exit(1); }
 
@@ -66,15 +69,23 @@ const running = (id) => execFileSync('tasklist', ['/fo', 'csv', '/nh'], { encodi
 const shut = (id) => { try { execFileSync('taskkill', ['/f', '/t', '/im', `${name(id)}.exe`], { stdio: 'ignore' }); } catch { /* not open */ } };
 
 // ---- installing: 200 for everybody in a folder of its own, the others for this person in the usual place
-const FOLDER_200 = 'C:\\Games for everybody\\200 files';
 function install(id, args = '') {
   const file = fs.readdirSync(setups).find((f) => new RegExp(`^${id}-mimi-games.*setup\\.exe$`, 'i').test(f));
   const t = Date.now();
   execFileSync(path.join(setups, file), [`/S ${args}`.trim()], { windowsVerbatimArguments: true, timeout: 300000 });   // /D= takes the rest of the line, without quotes
   console.log(`     installed ${name(id)} in ${Math.round((Date.now() - t) / 1000)} s`);
 }
-const programs = path.join(process.env.LOCALAPPDATA, 'Programs');
-const exe = (id) => [FOLDER_200, path.join(FOLDER_200, name(id)), path.join(programs, name(id)), path.join(process.env.ProgramFiles, name(id))].map((d) => path.join(d, `${name(id)}.exe`)).find((p) => fs.existsSync(p));
+/** Where an arcade ended up: what its installer wrote in the registry. */
+function exe(id) {
+  for (const hive of ['HKCU', 'HKLM']) {
+    try {
+      const said = execFileSync('reg', ['query', `${hive}\\Software\\${ARCADES[id].note}`, '/v', 'InstallLocation'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const file = path.join(/REG_SZ\s+(.+)/.exec(said)[1].trim(), `${name(id)}.exe`);
+      if (fs.existsSync(file)) return file;
+    } catch { /* not there */ }
+  }
+  return undefined;
+}
 
 // ---- talking to the page in an arcade that was started with a debug port
 const PORT = 9410;
@@ -131,7 +142,7 @@ async function go(from, to) {
 
 try {
   try { execFileSync('powershell', ['-NoProfile', '-Command', 'Set-DisplayResolution -Width 1920 -Height 1080 -Force'], { stdio: 'ignore', timeout: 60000 }); } catch { /* the screen stays small */ }
-  install(100); install(200, `/allusers /D=${FOLDER_200}`); install(1000);
+  install(100); install(200, '/allusers /D=C:\\Games for everybody\\200 files'); install(1000);
   for (const id of [100, 200, 1000]) ok(`${name(id)} is installed`, !!exe(id), exe(id) ?? '');
   spawn('notepad.exe', { detached: true, stdio: 'ignore' }).unref();   // something for the new window to end up behind, if it would
   await wait(2500);
