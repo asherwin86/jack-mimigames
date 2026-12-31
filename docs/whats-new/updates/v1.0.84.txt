@@ -1,0 +1,7 @@
+v1.0.84  -  31 Dec 2026
+Switch to 200 and 1000 Mimi Games
+---------------------------------
+The Switch button now shows all the arcades: 51, 200 and 1000 Mimi Games.
+In the Windows app, pick one and it opens while this one closes.
+It finds the ones on your computer by itself, and "Get it" downloads one you do not have yet.
+In a browser you can go to 51. 200 and 1000 are only Windows apps for now.

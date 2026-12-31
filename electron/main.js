@@ -9,7 +9,7 @@ import path from 'node:path';
 import electronUpdater from 'electron-updater';   // CommonJS package: no named exports under ESM
 
 const { autoUpdater } = electronUpdater;
-const { createOtherApp } = createRequire(import.meta.url)('./otherApp.cjs');   // CommonJS, shared with 51 Mimi Games
+const { createArcades } = createRequire(import.meta.url)('./arcades.cjs');
 const { createHostConfig } = createRequire(import.meta.url)('./hostConfig.cjs');
 const { createTailscale, PVP_PUBLIC_PORT } = createRequire(import.meta.url)('./tailscale.cjs');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -29,22 +29,22 @@ if (!app.isPackaged && process.env.MIMI_USER_DATA_DIR) app.setPath('userData', p
 
 let win = null;
 
-/** The Windows-only "Switch to 51 Mimi Games" button: pick that app's .exe once, then it starts it and closes this app. */
-function setUpOtherApp() {
+/** The Windows app's half of "Switch arcade": finds 51, 200 or 1000 Mimi Games on this computer, starts it and closes this app. */
+function setUpArcades() {
   // A source run (npm run electron) may pretend to be another platform, for testing. A packaged app never does.
   const platform = (!app.isPackaged && process.env.MIMI_TEST_PLATFORM) || process.platform;
-  const otherApp = createOtherApp({
-    otherName: '51 Mimi Games', exeName: '51 Mimi Games.exe',
-    userDataDir: app.getPath('userData'), selfExe: process.execPath, platform, fs, spawn,
-    localAppData: process.env.LOCALAPPDATA,
+  const arcades = createArcades({
+    here: '100', platform, userDataDir: app.getPath('userData'), selfExe: process.execPath, env: process.env, fs, execFile,
     showOpenDialog: (o) => dialog.showOpenDialog(win ?? undefined, o),
+    relaunch: (o) => app.relaunch(o),
     quit: () => app.quit(),
+    chdir: (dir) => process.chdir(dir),
   });
   const fromOurWindow = (e) => !!win && e.sender === win.webContents;
-  ipcMain.on('other-app:info', (e) => { e.returnValue = fromOurWindow(e) ? otherApp.info() : { supported: false, name: '' }; });
-  ipcMain.handle('other-app:status', (e) => (fromOurWindow(e) ? otherApp.status() : null));
-  ipcMain.handle('other-app:choose', (e) => (fromOurWindow(e) ? otherApp.choose() : { ok: false }));
-  ipcMain.handle('other-app:launch', (e) => (fromOurWindow(e) ? otherApp.launch() : { ok: false }));
+  ipcMain.on('arcades:supported', (e) => { e.returnValue = fromOurWindow(e) && arcades.supported; });
+  ipcMain.handle('arcades:list', (e) => (fromOurWindow(e) ? arcades.list() : []));
+  ipcMain.handle('arcades:choose', (e, id) => (fromOurWindow(e) ? arcades.choose(String(id)) : { ok: false }));
+  ipcMain.handle('arcades:launch', (e, id) => (fromOurWindow(e) ? arcades.launch(String(id)) : { ok: false }));
 }
 
 /* This computer as a server.
@@ -259,7 +259,7 @@ app.on('second-instance', () => {
 
 app.whenReady().then(() => {
   if (!onlyArcade) return;
-  setUpOtherApp();
+  setUpArcades();
   createWindow();
   setUpHost();
   setUpAutoUpdate();

@@ -4,7 +4,8 @@ import { openInstallDialog } from './InstallDialog.js';
 import { openHostDialog } from './HostDialog.js';
 import { desktopHost } from '../engine/Host.js';
 import { openBugReport } from './BugReportDialog.js';
-import { OTHER_ARCADE, switchToOtherArcade, switchUsesApp, chooseOtherAppLocation } from '../engine/OtherArcade.js';
+import { openSwitchDialog } from './SwitchDialog.js';
+import { otherNames } from '../engine/Arcades.js';
 import { LINKED, openLinked } from '../engine/LinkedGames.js';
 import { openParentalPanel, notify } from './Parental.js';
 import { controlsOn, isBlocked, keepInside, timeLeftText } from '../engine/ParentalState.js';
@@ -83,8 +84,8 @@ export class Menu {
             ${isInstalledCopy() ? '' : `<button class="install-btn" type="button" aria-haspopup="dialog" title="Install 100 Mimi Games as an app, or download the Windows / Android app">
               <span aria-hidden="true">&#11015;</span><span>Get the app</span>
             </button>`}
-            <button class="switch-btn" type="button" title="${switchUsesApp() ? `Opens your ${OTHER_ARCADE.name} app and closes this one. Right-click to change where that app is.` : `Leave this arcade and open ${OTHER_ARCADE.name}`}">
-              <span aria-hidden="true">&#8644;</span><span>Switch to ${OTHER_ARCADE.name}</span>
+            <button class="switch-btn" type="button" aria-haspopup="dialog" title="Go to another arcade: ${otherNames()}">
+              <span aria-hidden="true">&#8644;</span><span>Switch arcade</span>
             </button>
             <button class="bug-btn" type="button" aria-haspopup="dialog" title="Report a bug or send an idea">
               <span aria-hidden="true">&#128030;</span><span>Report a bug</span>
@@ -156,17 +157,13 @@ export class Menu {
 
     // One delegated handler for every display-preference toggle — each just
     // flips its own Settings key and applies the matching effect.
-    // Right-click Switch (Windows app only): choose where the other app is.
-    this.root.querySelector('.menu-tools').addEventListener('contextmenu', (e) => {
-      if (switchUsesApp() && e.target.closest('.switch-btn')) { e.preventDefault(); chooseOtherAppLocation(); }
-    });
     this.root.querySelector('.menu-tools').addEventListener('click', (e) => {
       if (e.target.closest('.account-btn')) { openAccountDialog(); return; }
       if (e.target.closest('.coins-btn')) { this.onAdmin?.(); return; }
       if (e.target.closest('.install-btn')) { openInstallDialog(); return; }
       if (e.target.closest('.host-btn')) { openHostDialog(); return; }
       if (e.target.closest('.bug-btn')) { openBugReport(); return; }
-      if (e.target.closest('.switch-btn')) { switchToOtherArcade(); return; }
+      if (e.target.closest('.switch-btn')) { openSwitchDialog(); return; }
       if (e.target.closest('.pc-btn')) { openParentalPanel(); return; }
       if (e.target.closest('.ad-btn')) { openAdminConsole(); return; }
       if (e.target.closest('.surprise-btn')) { this._surprise(); return; }
@@ -452,7 +449,7 @@ export class Menu {
    *  thing to a real `:hover` a script can drive — CSS :hover only follows
    *  the actual mouse, never something moved by JS. */
   _setHover(el) {
-    const target = el?.closest?.('.tile, .toggle, .chip, .settings-btn, .account-btn, .coins-btn, .install-btn, .host-btn, .bug-btn, .switch-btn, .pc-btn, .ad-btn, .surprise-btn, .try-chip') ?? null;
+    const target = el?.closest?.('.tile, .toggle, .chip, .settings-btn, .account-btn, .coins-btn, .install-btn, .host-btn, .bug-btn, .switch-btn, .pc-btn, .ad-btn, .surprise-btn, .try-chip, button.arc-card, .arc-row .acct-btn') ?? null;
     if (target === this._hoverEl) return;
     this._hoverEl?.classList.remove('gp-hover');
     this._hoverEl = target;

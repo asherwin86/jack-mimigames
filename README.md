@@ -116,6 +116,16 @@ git tag v1.0.1 && git push origin v1.0.1
 
 Or build and publish by hand with `npm run release:win` (needs `GH_TOKEN`), or just build locally with `npm run dist:win` (output in `release/`).
 
+### Switching to 51, 200 and 1000 Mimi Games
+
+**Switch arcade** in the menu (`src/ui/SwitchDialog.js`, addresses in `src/engine/Arcades.js`) goes to one of the other arcades. In the
+Windows app, `electron/arcades.cjs` finds the other program through the note its installer leaves in the Windows registry, or lets you point
+at its `.exe`, and starts it once this app has completely closed: only one of 100, 200 and 1000 can be open at a time, and 100 and 200 share
+a save folder. In a browser it goes to the other arcade's website, if it has one. The files are the same in all three arcades.
+
+`npm run check:arcades` tests finding and starting with a pretend registry, `scripts/check-switch-page.mjs` tests the window in a browser,
+and `gh workflow run windows-switch.yml` installs all four arcades on a real Windows computer and switches between them with the mouse.
+
 ## Installing from the website
 
 The menu has a **Get the app** button (website only — hidden inside the desktop app, the Android app and installed web apps).

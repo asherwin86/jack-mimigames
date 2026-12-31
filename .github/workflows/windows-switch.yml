@@ -1,0 +1,46 @@
+# "Switch arcade" on a real Windows computer: builds and installs this app, installs the published 51, 200 and 1000 Mimi Games
+# next to it, clicks the button with the mouse and checks which arcade is open afterwards (scripts/check-switch-windows.mjs).
+# Only runs when somebody starts it:   gh workflow run windows-switch.yml
+name: Check Switch arcade on Windows
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  switch:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # A version above every published one: otherwise the app would update itself to the published version halfway.
+      - name: Build this app's installer
+        shell: bash
+        run: |
+          npm version 99.0.0 --no-git-tag-version
+          npm run build && node scripts/bundle-pvp.mjs && npx electron-builder --win --publish=never
+          mkdir -p setups && cp release/*-Setup.exe setups/
+        env:
+          MIMI_APP_BUILD: '1'
+      - name: Get the other arcades
+        shell: bash
+        run: |
+          gh release download --repo asherwin86/owen-minigames --pattern '51-mimi-games-windows-setup.exe' --dir setups &
+          gh release download --repo asherwin86/jack-mimigames-200 --pattern '200-Mimi-Games-Setup.exe' --dir setups &
+          gh release download --repo asherwin86/jack-mimigames-1000 --pattern '1000-Mimi-Games-Setup.exe' --dir setups &
+          wait; ls -la setups
+      - name: Switch between them
+        run: node scripts/check-switch-windows.mjs setups pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures

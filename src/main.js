@@ -6,7 +6,7 @@ import { showStart, showPause } from './ui/Overlay.js';
 import { loadGame } from './games/index.js';
 import { buildBackdrop } from './ui/Backdrop.js';
 import { mountEventCounter } from './ui/EventCounter.js';
-import { armFullscreenOnArrival } from './engine/OtherArcade.js';
+import { armFullscreenOnArrival } from './engine/Arcades.js';
 import { mountParental, notify } from './ui/Parental.js';
 import { isBlocked } from './engine/ParentalState.js';
 import { Settings } from './engine/Settings.js';
@@ -44,7 +44,7 @@ menu.onMusic = (on) => engine.idleScene?.setMusic?.(on);
 // Corruption's sealed copy of the arcade (index.html marks the page as a copy): the agent lets the game around it drive the copy. Never loaded in the real arcade.
 if (window.__corruptCopy) import('./engine/CorruptionAgent.js').then((m) => m.startAgent({ getMenu: () => menu, getEngine: () => engine })).catch((e) => console.error(e));
 const eventCounter = mountEventCounter();
-armFullscreenOnArrival();   // arrived from 51 Mimi Games with ?fs=1: go fullscreen
+armFullscreenOnArrival();   // arrived from another arcade with ?fs=1: go fullscreen
 menu.onSeasonal = (on) => { engine.idleScene?.setSeasonal?.(on); eventCounter.refresh(); };
 
 let current = null;

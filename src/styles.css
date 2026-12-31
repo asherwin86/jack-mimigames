@@ -561,7 +561,24 @@ html, body {
 .bug-meta { font-size: 12px; color: rgba(255,255,255,.65); }
 .bug-item small { color: rgba(255,255,255,.45); font-size: 11px; }
 
-/* ---------- Switch to the sister arcade ---------- */
+/* ---------- Switch arcade (ui/SwitchDialog.js) ---------- */
+.arc-list { display: grid; gap: 10px; }
+.arc-card {
+  display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 16px 12px 12px; border-radius: 18px; text-align: left;
+  border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: inherit; font: 400 13px/1.45 var(--font);
+}
+button.arc-card { cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+button.arc-card:hover, button.arc-card:focus-visible, .arc-card.gp-hover { outline: none; border-color: var(--accent); background: rgba(110,231,255,.12); }
+button.arc-card:disabled { opacity: .55; cursor: default; }
+.arc-pic { flex: none; width: 64px; height: 64px; border-radius: 14px; }
+.arc-card.off .arc-pic { opacity: .5; filter: grayscale(.6); }
+.arc-text { flex: 1; min-width: 0; display: grid; gap: 2px; color: rgba(255,255,255,.7); }
+.arc-text strong { font-size: 16px; color: var(--text); }
+.arc-text em { font-style: normal; font-weight: 700; color: #ffd166; }
+.arc-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.arc-go { flex: none; font-weight: 800; color: var(--accent); }
+
+/* ---------- The Switch arcade button in the menu ---------- */
 .menu-tools .switch-btn {
   display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
   background: rgba(255,200,97,.12); border: 1px solid rgba(255,200,97,.5); color: var(--text);

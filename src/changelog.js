@@ -2,6 +2,10 @@
  *  menu, under the trailer. Keep entries brief; this isn't a commit log. */
 export const CHANGELOG = [
   {
+    title: 'Switch to 200 and 1000 Mimi Games',
+    detail: 'The Switch button now shows all the arcades: 51, 200 and 1000 Mimi Games. In the Windows app, pick one and it opens while this one closes. It finds the ones on your computer by itself, and Get it downloads one you do not have yet. In a browser you can go to 51; 200 and 1000 are only Windows apps for now.',
+  },
+  {
     title: 'The Christmas trees can be moved',
     detail: 'Pick up a tree in the corner of the menu and put it somewhere else: drag it with the mouse or a finger, or on a controller put the cursor on it and hold A. Did somebody hide something? Only until 6 January, so be quick.',
   },
